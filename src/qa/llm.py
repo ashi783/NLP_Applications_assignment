@@ -1,0 +1,156 @@
+"""A small LLM client with two interchangeable backends and an on-disk response cache.
+
+  backend="ollama" (default, recommended by the assignment): talks to an Ollama server
+                    over HTTP (http://localhost:11434). Works on the BITS Virtual Lab and Colab.
+  backend="hf":     loads the model with Hugging Face transformers in this process.
+                    Fallback for machines where Ollama can't be installed.
+
+Every call is deterministic (temperature 0, fixed seed) and cached in a JSONL file, so a
+lab session that times out can resume without paying for the same LLM calls again.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+
+class LLM:
+    def __init__(self, model: str, backend: str = "ollama", host: str = "http://localhost:11434",
+                 cache_path: str | os.PathLike | None = None, temperature: float = 0.0,
+                 seed: int = 42, num_ctx: int = 4096, max_new_tokens: int = 256, timeout: int = 300):
+        self.model, self.backend, self.host = model, backend, host.rstrip("/")
+        self.temperature, self.seed, self.num_ctx = temperature, seed, num_ctx
+        self.max_new_tokens, self.timeout = max_new_tokens, timeout
+        self.cache_path = Path(cache_path) if cache_path else None
+        self._cache: dict[str, str] = {}
+        if self.cache_path and self.cache_path.exists():
+            for line in self.cache_path.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    rec = json.loads(line)
+                    self._cache[rec["key"]] = rec["response"]
+        self._hf = None
+        self.n_calls = self.n_cache_hits = 0
+
+    # ------------------------------------------------------------------ public
+    def chat(self, messages: list[dict], json_mode: bool = False) -> str:
+        key = hashlib.sha256(json.dumps(
+            [self.backend, self.model, self.temperature, self.seed, json_mode, messages],
+            sort_keys=True).encode()).hexdigest()
+        if key in self._cache:
+            self.n_cache_hits += 1
+            return self._cache[key]
+        self.n_calls += 1
+        if self.backend == "ollama":
+            out = self._chat_ollama(messages, json_mode)
+        elif self.backend == "hf":
+            out = self._chat_hf(messages)
+        else:
+            raise ValueError(f"unknown backend {self.backend!r}")
+        self._cache[key] = out
+        if self.cache_path:
+            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.cache_path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps({"key": key, "model": self.model, "response": out}) + "\n")
+        return out
+
+    def chat_json(self, messages: list[dict], default=None):
+        """Chat and parse a JSON object from the reply (tolerates prose around the JSON)."""
+        return parse_json(self.chat(messages, json_mode=True), default)
+
+    # ------------------------------------------------------------------ backends
+    def _chat_ollama(self, messages, json_mode):
+        import requests
+
+        payload = {"model": self.model, "messages": messages, "stream": False,
+                   "options": {"temperature": self.temperature, "seed": self.seed,
+                               "num_ctx": self.num_ctx, "num_predict": self.max_new_tokens}}
+        if json_mode:
+            payload["format"] = "json"
+        r = requests.post(f"{self.host}/api/chat", json=payload, timeout=self.timeout)
+        r.raise_for_status()
+        return r.json()["message"]["content"].strip()
+
+    def _chat_hf(self, messages):
+        import torch
+
+        if self._hf is None:
+            from transformers import AutoModelForCausalLM, AutoTokenizer
+
+            tok = AutoTokenizer.from_pretrained(self.model)
+            model = AutoModelForCausalLM.from_pretrained(
+                self.model, torch_dtype="auto",
+                device_map="auto" if torch.cuda.is_available() else None)
+            self._hf = (tok, model)
+        tok, model = self._hf
+        # return_dict=True gives the same structure on transformers v4 and v5
+        enc = tok.apply_chat_template(messages, add_generation_prompt=True, tokenize=True,
+                                      return_dict=True, return_tensors="pt").to(model.device)
+        torch.manual_seed(self.seed)
+        with torch.no_grad():
+            out = model.generate(**enc, max_new_tokens=self.max_new_tokens, do_sample=False,
+                                 pad_token_id=tok.pad_token_id or tok.eos_token_id)
+        return tok.decode(out[0, enc["input_ids"].shape[1]:], skip_special_tokens=True).strip()
+
+
+def parse_json(text: str, default=None):
+    """First JSON object or array in `text`, or `default` if there is none."""
+    for candidate in (text, *re.findall(r"(\{.*\}|\[.*\])", text, flags=re.S)):
+        try:
+            return json.loads(candidate)
+        except (json.JSONDecodeError, TypeError):
+            continue
+    return default
+
+
+# ---------------------------------------------------------------------- Ollama helpers
+def _find_ollama_binary() -> str | None:
+    for cand in (shutil.which("ollama"), Path.home() / "ollama/bin/ollama",
+                 Path.home() / ".local/bin/ollama", "/usr/local/bin/ollama"):
+        if cand and Path(cand).exists():
+            return str(cand)
+    return None
+
+
+def ollama_up(host: str = "http://localhost:11434") -> bool:
+    import requests
+
+    try:
+        return requests.get(f"{host}/api/tags", timeout=3).ok
+    except requests.RequestException:
+        return False
+
+
+def ensure_ollama(models: list[str], host: str = "http://localhost:11434",
+                  log_path: str = "ollama_serve.log") -> None:
+    """Start `ollama serve` if it is installed but not running, then pull missing models."""
+    import requests
+
+    if not ollama_up(host):
+        binary = _find_ollama_binary()
+        if binary is None:
+            raise RuntimeError(
+                "Ollama is not installed. Run `bash scripts/setup_ollama.sh` in a terminal "
+                "(no root needed), or set LLM_BACKEND='hf' in the config cell.")
+        print(f"Starting {binary} serve ...")
+        subprocess.Popen([binary, "serve"], stdout=open(log_path, "a"), stderr=subprocess.STDOUT)
+        for _ in range(60):
+            time.sleep(1)
+            if ollama_up(host):
+                break
+        else:
+            raise RuntimeError(f"ollama serve did not come up; see {log_path}")
+    have = {m["name"] for m in requests.get(f"{host}/api/tags", timeout=10).json().get("models", [])}
+    for m in models:
+        if m in have or f"{m}:latest" in have:
+            print(f"  model ready: {m}")
+            continue
+        print(f"  pulling {m} (first time only, several GB) ...")
+        r = requests.post(f"{host}/api/pull", json={"name": m, "stream": False}, timeout=3600)
+        r.raise_for_status()
+        print(f"  pulled {m}: {r.json().get('status')}")

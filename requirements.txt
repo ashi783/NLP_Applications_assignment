@@ -1,0 +1,16 @@
+# Core (BITS Virtual Lab / Colab already ship torch with CUDA; install it separately if missing)
+transformers>=4.44
+datasets>=2.20
+sentence-transformers>=3.0
+accelerate>=0.33
+numpy
+pandas
+matplotlib
+scipy
+requests
+
+# Dev / notebook building
+nbformat
+nbconvert
+ipykernel
+pytest

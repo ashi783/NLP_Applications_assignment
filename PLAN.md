@@ -36,7 +36,7 @@
 - [x] **Phase 1: Code:** all `src/qa` modules, unit tests for the metrics, notebook builder
 - [x] **Phase 2: Local smoke test (CPU):** Part A run end to end on 40 Q (EM 0.78, close to the published ~0.80); Part B run end to end on 10 Q with the HF backend and Qwen2.5-0.5B (plumbing only; the scores need the real 7–8B models)
 - [ ] **Phase 3: Lab run of Part A:** run all on the BITS lab, save it to `outputs/final/`, take screenshots
-- [ ] **Phase 4: Lab run of Part B:** `setup_ollama.sh`, run all, save, take screenshots
+- [ ] **Phase 4: Lab run of Part B:** run all (the notebook installs Ollama and pulls the models itself), save, take screenshots
 - [ ] **Phase 5: Write-up:** replace the *"To finalise"* markdown cells with the real analysis (diminishing returns, calibration, judge findings, metric biases)
 - [ ] **Phase 6 (optional): Human eval:** 30 rows of `human_eval.csv`, Spearman vs the metrics
 - [ ] **Phase 7: Submission:** executed notebooks + HTML, screenshots folder, zip

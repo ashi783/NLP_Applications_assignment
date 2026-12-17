@@ -454,10 +454,27 @@ print("Outputs ->", OUT_DIR.resolve())
     nb.module("rag", "Pipeline B prompt and the Unanswerable contract")
     nb.module("judge", "LLM-as-a-Judge: Faithfulness and Answer Relevance")
 
-    nb.md("## 2. LLM infrastructure (Ollama on the BITS Virtual Lab / Colab)")
+    nb.md(r"""
+## 2. LLM infrastructure (Ollama on the BITS Virtual Lab / Colab)
+This cell is all the setup there is. It works on a fresh machine:
+1. If Ollama is missing, it **installs it into `~/ollama`** (no root or sudo needed) from the official release.
+2. It starts `ollama serve` in the background.
+3. It downloads the generator and judge models the first time (about 5 GB each), with progress shown.
+
+If Ollama can't be installed or started (e.g. no internet for the download), the notebook **falls back to the
+Hugging Face backend** (`Qwen/Qwen2.5-3B-Instruct` through transformers). It prints a warning, so the run still completes.
+""")
     nb.code(r'''
 if LLM_BACKEND == "ollama":
-    ensure_ollama([GEN_MODEL, JUDGE_MODEL], host=OLLAMA_HOST, log_path=str(OUT_DIR / "ollama_serve.log"))
+    try:
+        ensure_ollama([GEN_MODEL, JUDGE_MODEL], host=OLLAMA_HOST, log_path=str(OUT_DIR / "ollama_serve.log"))
+    except Exception as e:
+        print(f"\n!!! Ollama unavailable ({type(e).__name__}: {e})")
+        print("!!! Falling back to the Hugging Face transformers backend.")
+        LLM_BACKEND = "hf"
+        GEN_MODEL = JUDGE_MODEL = "Qwen/Qwen2.5-3B-Instruct"
+
+if LLM_BACKEND == "ollama":
     import requests
     print("\nModels served by Ollama:")
     for m in requests.get(f"{OLLAMA_HOST}/api/tags").json()["models"]:

@@ -8,7 +8,8 @@ We build two question-answering systems on **SQuAD v2.0** and evaluate them. The
 | [`PartA_Extractive_QA.ipynb`](PartA_Extractive_QA.ipynb) | Pipeline A (RoBERTa extractive QA, Top-K with confidence scores and a no-answer flag), plus Recall@K, MRR and MAP written from scratch, the Recall@K plot and both critical analyses | 3 + 2 |
 | [`PartB_RAG_QA.ipynb`](PartB_RAG_QA.ipynb) | Pipeline B (dense retrieval, then Llama-3.1-8B through Ollama with an "Unanswerable" contract), plus LLM-as-a-Judge Faithfulness and Answer Relevance | 3 + 2 |
 
-Both notebooks are **self-contained**: upload one file to the BITS Virtual Lab or Colab and run it top to bottom.
+Both notebooks are **self-sufficient**: upload just the `.ipynb` file to the BITS Virtual Lab or Colab and *Run All*.
+Part B installs Ollama (no root needed) and downloads its models by itself.
 How to run them: **[`RUN_ON_LAB.md`](RUN_ON_LAB.md)**.
 
 ## Repository layout
@@ -28,7 +29,7 @@ NLP_QA_Assignment/
 │   └── judge.py                 #   Faithfulness and Answer Relevance judges
 ├── scripts/
 │   ├── build_notebooks.py       # src/qa + cell text -> the two .ipynb files
-│   └── setup_ollama.sh          # install Ollama without root, pull the models
+│   └── setup_ollama.sh          # optional: pre-install Ollama from a terminal
 ├── tests/test_metrics.py        # hand-checked unit tests for the metrics
 ├── outputs/                     # run artefacts (git-ignored; keep final ones in outputs/final/)
 ├── screenshots/                 # Part C evidence: partA/, partB/, virtual_lab/

@@ -126,17 +126,77 @@ def ollama_up(host: str = "http://localhost:11434") -> bool:
         return False
 
 
+def install_ollama(prefix: str | os.PathLike = Path.home() / "ollama") -> str:
+    """Install Ollama into `prefix` (default ~/ollama) without root, apt or systemd.
+
+    Downloads the official Linux release (ollama-linux-<arch>.tar.zst) and unpacks it with the
+    `zstd` tool if present, otherwise with the `zstandard` Python package (pip-installed on
+    demand). Works the same on the BITS Virtual Lab, Colab and any Linux machine.
+    Returns the path of the ollama binary."""
+    import platform
+    import tarfile
+
+    import requests
+
+    found = _find_ollama_binary()
+    if found:
+        return found
+    if platform.system() != "Linux":
+        raise RuntimeError("Automatic install supports Linux only (BITS lab, Colab). On Windows/macOS "
+                           "install Ollama from https://ollama.com/download and re-run this cell.")
+    arch = "arm64" if platform.machine().lower() in ("aarch64", "arm64") else "amd64"
+    prefix = Path(prefix)
+    prefix.mkdir(parents=True, exist_ok=True)
+    archive = prefix / f"ollama-linux-{arch}.tar.zst"
+    url = f"https://ollama.com/download/ollama-linux-{arch}.tar.zst"
+
+    print(f"Downloading {url} -> {archive}")
+    with requests.get(url, stream=True, timeout=60) as r:
+        r.raise_for_status()
+        total, done, next_report = int(r.headers.get("content-length", 0)), 0, 0
+        with open(archive, "wb") as f:
+            for chunk in r.iter_content(chunk_size=8 << 20):
+                f.write(chunk)
+                done += len(chunk)
+                if done >= next_report:
+                    print(f"  {done/1e6:,.0f} MB" + (f" / {total/1e6:,.0f} MB" if total else ""))
+                    next_report += 250e6
+
+    print("Unpacking ...")
+    if shutil.which("zstd"):
+        subprocess.run(f"zstd -dc '{archive}' | tar -x -C '{prefix}'", shell=True, check=True)
+    else:
+        try:
+            import zstandard
+        except ImportError:
+            import sys
+
+            subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "zstandard"])
+            import zstandard
+        with open(archive, "rb") as fh, zstandard.ZstdDecompressor().stream_reader(fh) as reader:
+            with tarfile.open(fileobj=reader, mode="r|") as tar:
+                kwargs = {"filter": "tar"} if hasattr(tarfile, "tar_filter") else {}
+                tar.extractall(prefix, **kwargs)
+    archive.unlink(missing_ok=True)
+    binary = prefix / "bin" / "ollama"
+    if not binary.exists():
+        raise RuntimeError(f"Ollama binary not found after unpacking into {prefix}")
+    binary.chmod(0o755)
+    print("Installed", binary)
+    return str(binary)
+
+
 def ensure_ollama(models: list[str], host: str = "http://localhost:11434",
-                  log_path: str = "ollama_serve.log") -> None:
-    """Start `ollama serve` if it is installed but not running, then pull missing models."""
+                  log_path: str = "ollama_serve.log", auto_install: bool = True) -> None:
+    """Install Ollama if missing, start `ollama serve` if not running, pull missing models."""
     import requests
 
     if not ollama_up(host):
         binary = _find_ollama_binary()
         if binary is None:
-            raise RuntimeError(
-                "Ollama is not installed. Run `bash scripts/setup_ollama.sh` in a terminal "
-                "(no root needed), or set LLM_BACKEND='hf' in the config cell.")
+            if not auto_install:
+                raise RuntimeError("Ollama is not installed (auto_install=False).")
+            binary = install_ollama()
         print(f"Starting {binary} serve ...")
         subprocess.Popen([binary, "serve"], stdout=open(log_path, "a"), stderr=subprocess.STDOUT)
         for _ in range(60):
@@ -151,6 +211,20 @@ def ensure_ollama(models: list[str], host: str = "http://localhost:11434",
             print(f"  model ready: {m}")
             continue
         print(f"  pulling {m} (first time only, several GB) ...")
-        r = requests.post(f"{host}/api/pull", json={"name": m, "stream": False}, timeout=3600)
-        r.raise_for_status()
-        print(f"  pulled {m}: {r.json().get('status')}")
+        last_pct = -10
+        with requests.post(f"{host}/api/pull", json={"name": m, "stream": True}, stream=True,
+                           timeout=3600) as r:
+            r.raise_for_status()
+            for line in r.iter_lines():
+                if not line:
+                    continue
+                ev = json.loads(line)
+                if "error" in ev:
+                    raise RuntimeError(f"pull {m} failed: {ev['error']}")
+                if ev.get("total") and ev.get("completed"):
+                    pct = int(100 * ev["completed"] / ev["total"])
+                    if pct >= last_pct + 10:
+                        print(f"    {m}: {pct}% of {ev['total']/1e9:.1f} GB")
+                        last_pct = pct
+                elif ev.get("status") == "success":
+                    print(f"  pulled {m}")

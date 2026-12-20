@@ -388,7 +388,7 @@ CA1_TEXT = f"""
   disagreements rather than wrong answers.
 """
 display(Markdown(CA1_TEXT))
-(OUT_DIR / "critical_analysis_1.md").write_text(CA1_TEXT, encoding="utf-8")
+_ = (OUT_DIR / "critical_analysis_1.md").write_text(CA1_TEXT, encoding="utf-8")
 ''')
 
     nb.md(r"""
@@ -502,7 +502,7 @@ CA2_TEXT = f"""
   of the scores).
 """
 display(Markdown(CA2_TEXT))
-(OUT_DIR / "critical_analysis_2.md").write_text(CA2_TEXT, encoding="utf-8")
+_ = (OUT_DIR / "critical_analysis_2.md").write_text(CA2_TEXT, encoding="utf-8")
 ''')
     nb.md("## 6. Summary")
     nb.code(r'''
@@ -1059,7 +1059,7 @@ prompt {PROMPT_VARIANT})*
   * The judge is from a different model family than the generator, which limits self-preference bias.
 """
 display(Markdown(B_TEXT))
-(OUT_DIR / "analysis_partB.md").write_text(B_TEXT, encoding="utf-8")
+_ = (OUT_DIR / "analysis_partB.md").write_text(B_TEXT, encoding="utf-8")
 ''')
     nb.md("## 10. Summary")
     nb.code(r'''

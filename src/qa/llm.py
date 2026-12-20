@@ -20,11 +20,29 @@ import time
 from pathlib import Path
 
 
+def normalize_host(host: str | None) -> str:
+    """Turn any common OLLAMA_HOST spelling into a URL the client can call.
+
+    Ollama itself accepts "0.0.0.0:11434", "localhost", ":11434" etc., but `requests` needs a
+    scheme and a connectable address. Without this, a perfectly healthy server looks "down"."""
+    host = (host or "").strip() or "http://localhost:11434"
+    if "://" not in host:
+        host = "http://" + host
+    scheme, rest = host.split("://", 1)
+    rest = rest.rstrip("/")
+    if rest.startswith(":"):
+        rest = "localhost" + rest
+    hostname, _, port = rest.partition(":")
+    if hostname in ("0.0.0.0", "", "[::]"):  # bind-all addresses: connect via loopback
+        hostname = "localhost"
+    return f"{scheme}://{hostname}:{port or '11434'}"
+
+
 class LLM:
     def __init__(self, model: str, backend: str = "ollama", host: str = "http://localhost:11434",
                  cache_path: str | os.PathLike | None = None, temperature: float = 0.0,
                  seed: int = 42, num_ctx: int = 4096, max_new_tokens: int = 256, timeout: int = 300):
-        self.model, self.backend, self.host = model, backend, host.rstrip("/")
+        self.model, self.backend, self.host = model, backend, normalize_host(host)
         self.temperature, self.seed, self.num_ctx = temperature, seed, num_ctx
         self.max_new_tokens, self.timeout = max_new_tokens, timeout
         self.cache_path = Path(cache_path) if cache_path else None
@@ -40,7 +58,8 @@ class LLM:
     # ------------------------------------------------------------------ public
     def chat(self, messages: list[dict], json_mode: bool = False) -> str:
         key = hashlib.sha256(json.dumps(
-            [self.backend, self.model, self.temperature, self.seed, json_mode, messages],
+            [self.backend, self.model, self.temperature, self.seed, self.num_ctx,
+             self.max_new_tokens, json_mode, messages],
             sort_keys=True).encode()).hexdigest()
         if key in self._cache:
             self.n_cache_hits += 1
@@ -121,7 +140,7 @@ def ollama_up(host: str = "http://localhost:11434") -> bool:
     import requests
 
     try:
-        return requests.get(f"{host}/api/tags", timeout=3).ok
+        return requests.get(f"{normalize_host(host)}/api/tags", timeout=3).ok
     except requests.RequestException:
         return False
 
@@ -191,6 +210,7 @@ def ensure_ollama(models: list[str], host: str = "http://localhost:11434",
     """Install Ollama if missing, start `ollama serve` if not running, pull missing models."""
     import requests
 
+    host = normalize_host(host)
     if not ollama_up(host):
         binary = _find_ollama_binary()
         if binary is None:

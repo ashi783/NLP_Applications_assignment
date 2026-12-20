@@ -35,12 +35,18 @@ All results are written to an `outputs/` folder next to the notebook.
 | `LLM_BACKEND` | ollama | `ollama` or `hf` |
 | `GEN_MODEL` / `JUDGE_MODEL` | llama3.1:8b / qwen2.5:7b | Ollama tags (or HF ids with `hf`) |
 | `CONTEXT_MODE` | retrieved | `gold` = oracle-passage ablation |
+| `PROMPT_VARIANT` | v2 | Generator prompt: `v2` few-shot, checks every detail (better abstention); `v1` original zero-shot |
+| `COMPARE_PROMPTS` | 1 | Also run the other prompt once and print a v1-vs-v2 abstention table (`0` to skip) |
+| `N_JUDGE_PROBES` | 20 | Questions used to validate the judge (5 hand-made answers each) |
+| `OLLAMA_HOST` | http://localhost:11434 | Any spelling works (`0.0.0.0:11434`, `localhost`); the scheme is added if missing |
 | `PROJECT_DIR` | cwd | Where `outputs/` is written |
 
 ## Screenshot checklist (Part C)
 - [ ] `screenshots/virtual_lab/`: lab login/dashboard, `nvidia-smi`, the notebooks running on the lab host (the setup cell prints the GPU and host name)
 - [ ] `screenshots/partA/`: section 3.1 Top-K test cases, the metrics table, the Recall@K plot, the low-R@1/high-MRR table
-- [ ] `screenshots/partB/`: the section 2 Ollama install and model list, the 5.1 execution log (context, response, Unanswerable flag), the 6.1 judge sanity check, the 7 final scores
+- [ ] `screenshots/partB/`: the section 2 Ollama install and model list, the 5.1 execution log (context, response, Unanswerable flag), the 5.3 prompt comparison, the 6.1 judge validation tables, the 7 final scores
+- [ ] Analysis text: both notebooks now **write the analysis from the run's numbers** (Part A: Critical Analysis 1 and 2; Part B: section 9), and save it as `.md` files in `outputs/`. Read it against the tables, edit if needed, and paste it into the report.
+- [ ] Human evaluation (Part B section 8): fill `outputs/partB/human_eval.csv` and re-run that cell. The brief's objective asks for this.
 
 ## Troubleshooting
 | Symptom | Fix |

@@ -8,12 +8,21 @@ How a candidate becomes "relevant" is decided once, in `relevance_vector`:
         mode="em": Exact Match after SQuAD normalisation (strict, the default)
         mode="f1": token F1 >= f1_threshold (lenient, credits near-miss boundaries)
   * unanswerable question -> only the special NO_ANSWER candidate ("") is relevant
+
+Two definitional choices, stated up front because both differ from textbook IR:
+  * Recall@K is computed as Hit@K (a.k.a. Success@K): 1 if ANY relevant candidate is in the
+    top K. SQuAD's reference spans are variants of one answer, so finding one of them is
+    finding "the" answer. Classic IR recall (share of all relevant items retrieved) would
+    punish a system for not also listing every paraphrase of the same answer.
+  * MAP is reported with two normalisers R (see `average_precision`):
+      MAP (R = relevant retrieved)      rewards ranking whatever was found high
+      MAP (R = distinct gold answers)   classic IR, also charges for gold variants never retrieved
 """
 from __future__ import annotations
 
 from typing import Iterable, Sequence
 
-from .text_norm import NO_ANSWER, exact_match, max_over_golds, token_f1
+from .text_norm import NO_ANSWER, exact_match, max_over_golds, normalize_answer, token_f1
 
 
 # ----------------------------------------------------------------------------- relevance
@@ -37,7 +46,7 @@ def relevance_vector(candidates: Sequence[str], golds: list[str], is_impossible:
 
 # ----------------------------------------------------------------------------- per-question
 def recall_at_k(rels: Sequence[int], k: int) -> float:
-    """1 if at least one correct answer is in the top k, else 0.
+    """Hit@K: 1 if at least one correct answer is in the top k, else 0.
 
     In extractive QA every question has one "answer" to find (the reference spans are
     variants of the same answer), so Recall@K is the fraction of questions whose answer
@@ -64,7 +73,10 @@ def average_precision(rels: Sequence[int], k: int | None = None,
     """AP@k = (1/R) * sum_{i<=k, rel_i=1} Precision@i
 
     R (the normaliser) defaults to the number of relevant candidates found in the
-    list. Pass `n_relevant` to normalise by a known total instead (classic IR AP).
+    list. Pass `n_relevant` to normalise by the known number of relevant answers instead
+    (classic IR AP, which also charges for relevant answers that were never retrieved).
+    R is never below the hits actually found, so AP stays in [0, 1] even when lenient
+    matching credits more candidates than there are distinct gold answers.
     With exactly one relevant candidate AP == RR, so MAP only differs from MRR when
     several candidates are correct (e.g. "Normandy" and "in Normandy" under F1 mode).
     """
@@ -74,8 +86,16 @@ def average_precision(rels: Sequence[int], k: int | None = None,
         if r:
             hits += 1
             score += hits / (i + 1)
-    denom = n_relevant if n_relevant is not None else hits
+    denom = hits if n_relevant is None else max(n_relevant, hits)
     return score / denom if denom else 0.0
+
+
+def n_gold_answers(golds: list[str], is_impossible: bool) -> int:
+    """Known number of relevant answers for a question: its distinct normalised gold
+    spans, or 1 ([NO_ANSWER]) for an unanswerable question."""
+    if is_impossible:
+        return 1
+    return max(1, len({normalize_answer(g) for g in golds}))
 
 
 # ----------------------------------------------------------------------------- corpus level
@@ -92,15 +112,22 @@ def mean_reciprocal_rank(all_rels: Sequence[Sequence[int]], k: int | None = None
     return _mean(reciprocal_rank(r, k) for r in all_rels)
 
 
-def mean_average_precision(all_rels: Sequence[Sequence[int]], k: int | None = None) -> float:
-    return _mean(average_precision(r, k) for r in all_rels)
+def mean_average_precision(all_rels: Sequence[Sequence[int]], k: int | None = None,
+                           n_relevant: Sequence[int] | None = None) -> float:
+    if n_relevant is None:
+        return _mean(average_precision(r, k) for r in all_rels)
+    return _mean(average_precision(r, k, n) for r, n in zip(all_rels, n_relevant))
 
 
 def evaluate_rankings(all_rels: Sequence[Sequence[int]], ks: Iterable[int] = range(1, 11),
-                      k_max: int = 10) -> dict:
-    """All Pipeline A metrics in one dict: Recall@k for each k, MRR@k_max, MAP@k_max."""
+                      k_max: int = 10, n_relevant: Sequence[int] | None = None) -> dict:
+    """All Pipeline A metrics in one dict: Recall@k (= Hit@k) for each k, MRR@k_max,
+    MAP@k_max (R = relevant retrieved) and, if `n_relevant` is given,
+    MAP@k_max (R = known relevant answers)."""
     out = {f"Recall@{k}": mean_recall_at_k(all_rels, k) for k in ks}
     out[f"MRR@{k_max}"] = mean_reciprocal_rank(all_rels, k_max)
     out[f"MAP@{k_max}"] = mean_average_precision(all_rels, k_max)
+    if n_relevant is not None:
+        out[f"MAP@{k_max} (R=gold answers)"] = mean_average_precision(all_rels, k_max, n_relevant)
     out["n_questions"] = len(all_rels)
     return out

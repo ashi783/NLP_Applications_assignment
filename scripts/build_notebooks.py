@@ -88,6 +88,9 @@ def build_part_a() -> NB:
 **When is a candidate "relevant"?** For an answerable question, a non-empty span counts as relevant if it matches
 one of the reference answers. We use **Exact Match** after SQuAD normalisation (strict, primary) and report
 **token F1 ≥ 0.5** (lenient) for comparison. For an unanswerable question, only `[NO_ANSWER]` is relevant.
+
+**Two definitions to note** (explained in section 4): *Recall@K* is computed as **Hit@K** (did any correct answer appear
+in the top K?), and *MAP* is reported with **two normalisers**, because many questions have several distinct gold answers.
 """)
     nb.md("## 0. Setup")
     nb.code(SETUP_CELL)
@@ -129,7 +132,10 @@ print("Full validation split:"); display(describe(squad))
 df = balanced_sample(squad, N_QUESTIONS, seed=SEED)
 df["golds"] = df["golds"].apply(unique_golds)
 print(f"Evaluation sample (seed={SEED}):"); display(describe(df))
-df[["question", "golds", "is_impossible"]].head()
+df["n_gold"] = [n_gold_answers(g, imp) for g, imp in zip(df.golds, df.is_impossible)]
+multi_gold_share = (df[~df.is_impossible].n_gold > 1).mean()
+print(f"Answerable questions with more than one distinct gold answer: {100*multi_gold_share:.1f}%")
+df[["question", "golds", "n_gold", "is_impossible"]].head()
 ''')
 
     nb.md(r"""
@@ -204,13 +210,24 @@ print(f"No-answer flag: precision={prec:.3f} recall={rec:.3f}")
 ## 4. Rank-aware evaluation: Recall@K, MRR, MAP
 Each question becomes a binary relevance vector over its Top-10 list. The metrics are then:
 
-* **Recall@K** = fraction of questions with at least one relevant candidate in the top K
+* **Recall@K (computed as Hit@K)** = fraction of questions with **at least one** relevant candidate in the top K
 * **MRR** = mean of 1 / rank of the first relevant candidate (0 if none)
-* **MAP** = mean of AP, where AP = (1/R) Σ<sub>k: rel<sub>k</sub>=1</sub> Precision@k, and R = number of relevant candidates retrieved
+* **MAP** = mean of AP, where AP = (1/R) Σ<sub>k: rel<sub>k</sub>=1</sub> Precision@k
 
-Under strict EM, a list usually holds only one relevant candidate, so **AP = RR and MAP ≈ MRR**. Under lenient F1,
-near-duplicate spans such as "Normandy" and "in Normandy" are both relevant, so MAP also rewards placing *all*
-acceptable variants high.
+**Why Recall@K is Hit@K here.** Textbook IR recall is *relevant items retrieved / all relevant items*. In SQuAD the
+reference answers of one question are annotator variants of **the same** answer ("Normandy", "in Normandy"), and the data
+cell above shows that a large share of answerable questions have more than one. Textbook recall would penalise a reader
+that found the answer but not every paraphrase of it. So Recall@K here asks *"is the answer recovered within the top K?"*.
+That is Hit@K (or Success@K), the standard choice for open-domain QA.
+
+**Why MAP is reported twice.** AP needs a normaliser R:
+* **MAP (R = relevant retrieved)** divides by the correct candidates that *appear* in the list. It measures how high the
+  found answers are ranked, but a list that finds one of three gold variants looks perfect.
+* **MAP (R = gold answers)** divides by the number of **distinct gold answers** (1 for unanswerable questions). This is
+  classic IR AP. It also charges for gold variants that never appeared, so it is never higher than the first.
+
+Under strict EM a list usually holds one relevant candidate, so the first MAP ≈ MRR. The gap between the two MAPs shows
+how much credit depends on the choice of normaliser.
 """)
     nb.code(r'''
 KS = list(range(1, TOP_K + 1))
@@ -221,11 +238,14 @@ for mode in ("em", "f1"):
 rows = []
 for mode in ("em", "f1"):
     for name, sub in [("All", df), ("Answerable", df[~df.is_impossible]), ("Unanswerable", df[df.is_impossible])]:
-        m = evaluate_rankings(sub[f"rels_{mode}"].tolist(), ks=KS, k_max=TOP_K)
+        m = evaluate_rankings(sub[f"rels_{mode}"].tolist(), ks=KS, k_max=TOP_K, n_relevant=sub.n_gold.tolist())
         rows.append({"relevance": "EM (strict)" if mode == "em" else f"F1>={F1_THRESHOLD}", "subset": name, **m})
 metrics = pd.DataFrame(rows).set_index(["relevance", "subset"])
 pd.set_option("display.width", 200)
-display(metrics[["n_questions", "Recall@1", "Recall@3", "Recall@5", "Recall@10", f"MRR@{TOP_K}", f"MAP@{TOP_K}"]].round(4))
+MAP_GOLD = f"MAP@{TOP_K} (R=gold answers)"
+display(metrics[["n_questions", "Recall@1", "Recall@3", "Recall@5", "Recall@10", f"MRR@{TOP_K}",
+                 f"MAP@{TOP_K}", MAP_GOLD]].round(4))
+print("Recall@K = Hit@K. MAP@10 divides by the relevant answers retrieved; MAP@10 (R=gold answers) by the distinct gold answers.")
 metrics.round(5).to_csv(OUT_DIR / "rank_metrics.csv")
 print("Saved", OUT_DIR / "rank_metrics.csv")
 ''')
@@ -267,27 +287,85 @@ print(f"Coverage rule (>= 95% of Recall@{TOP_K}): K = {dr['coverage_rule_k']}")
 ''')
     nb.md(r"""
 ### Critical Analysis 1: the point of diminishing returns
-> *To finalise after the lab run, using the numbers printed above and below.*
+The two cells below measure *where* the curve flattens and *why*:
+1. a **bootstrap** over questions shows how stable the chosen K is (a curve that flattens gradually has no single sharp knee);
+2. a check of **what the lower-ranked candidates are**: mostly overlapping sub-spans of the top answer, or new answers?
 
-The cell below writes a data-driven draft. Points to cover in the final text:
-1. **How much K=1 → 2 buys.** The first extra slot usually brings the largest gain. These are the near-miss cases where the correct span or `[NO_ANSWER]` ranked second.
-2. **Where the curve flattens.** Report the K from the gain rule and from the coverage rule, and justify one choice for the K a downstream reader or re-ranker should see.
-3. **Why it flattens.** In extractive QA the candidates come from **one** paragraph. Lower ranks are mostly overlapping
-   sub-spans of the same few phrases, so they add little new information. Unanswerable questions saturate almost
-   immediately, because `[NO_ANSWER]` is either near the top or absent.
-4. **Strict vs lenient relevance.** How much of the remaining gap is span-boundary disagreement (the F1 curve sits higher)?
+The last cell writes the analysis text from these numbers. Read it, check it against the plot, and edit it if needed.
 """)
     nb.code(r'''
-c = curves["All questions"]
-print(f"Recall@1 = {c[1]:.3f}; Recall@2 = {c[2]:.3f} (+{100*(c[2]-c[1]):.1f}pp); "
-      f"Recall@3 = {c[3]:.3f}; Recall@5 = {c[5]:.3f}; Recall@10 = {c[10]:.3f}")
-print(f"Going from K=1 to K={dr['gain_rule_k']} recovers {100*(c[dr['gain_rule_k']]-c[1]):.1f}pp; "
-      f"K={dr['gain_rule_k']}->10 adds only {100*(c[10]-c[dr['gain_rule_k']]):.1f}pp more.")
-for name in ("Answerable", "Unanswerable"):
-    cc = curves[name]
-    print(f"{name:>12}: R@1={cc[1]:.3f}  R@3={cc[3]:.3f}  R@10={cc[10]:.3f}")
-print(f"Lenient F1 curve R@1={curves[f'All (F1>={F1_THRESHOLD})'][1]:.3f} vs strict {c[1]:.3f}: "
-      f"{100*(curves[f'All (F1>={F1_THRESHOLD})'][1]-c[1]):.1f}pp of top-1 'errors' are boundary disagreements.")
+import numpy as np
+
+# rank of the first relevant candidate per question (TOP_K + 1 = not found)
+first_hit = np.array([next((i + 1 for i, r in enumerate(rels) if r), TOP_K + 1) for rels in df.rels_em])
+rng = np.random.default_rng(SEED)
+boot = []
+for _ in range(1000):
+    fh = first_hit[rng.integers(0, len(first_hit), len(first_hit))]
+    boot.append(diminishing_returns_k({k: float(np.mean(fh <= k)) for k in KS}, min_gain=0.01)["gain_rule_k"])
+boot_share = pd.Series(boot).value_counts(normalize=True).sort_index()
+print("Bootstrap (1000 resamples of the questions): share of resamples choosing each K by the gain rule")
+display(boot_share.to_frame("share").T.round(3))
+
+# what do ranks 2..10 contain? candidates that overlap the top-1 answer vs genuinely different answers
+overlap, distinct = 0, 0
+for cands in df.candidates:
+    top = cands[0]["answer"]
+    for c in cands[1:]:
+        if top and c["answer"] and token_f1(c["answer"], top) > 0:
+            overlap += 1
+        else:
+            distinct += 1
+overlap_share = overlap / max(overlap + distinct, 1)
+print(f"Candidates at ranks 2-{TOP_K} that overlap the top-1 span: {100*overlap_share:.1f}%")
+''')
+    nb.code(r'''
+from IPython.display import Markdown
+c, ca, cu, cf = (curves["All questions"], curves["Answerable"], curves["Unanswerable"],
+                 curves[f"All (F1>={F1_THRESHOLD})"])
+K_STAR = dr["gain_rule_k"]
+best_gain_k = max((k for k in KS if k > 1), key=lambda k: dr["gains"][k])
+err_top1 = 1 - c[1]
+boundary_pp = cf[1] - c[1]
+mode_k, mode_share = boot_share.idxmax(), boot_share.max()
+unans_gain = cu[TOP_K] - cu[1]
+if overlap_share >= 0.5:
+    OVERLAP_SENTENCE = (f"{100*overlap_share:.0f}% of the candidates at ranks 2–{TOP_K} overlap the top-1 span (sub-spans, "
+                        "or the same phrase with extra words), so deeper ranks mostly repeat the same evidence.")
+else:
+    OVERLAP_SENTENCE = (f"{100*overlap_share:.0f}% of the candidates at ranks 2–{TOP_K} overlap the top-1 span (sub-spans, "
+                        "or the same phrase with extra words); the rest are other phrases from the same paragraph. Once the "
+                        "answer is not in the top few, deeper candidates rarely contain it (see the gains table).")
+if unans_gain >= 0.03:
+    UNANS_SENTENCE = (f"Unanswerable questions do **not** saturate at K=1: they gain {100*unans_gain:.1f}pp from K=1 to "
+                      f"K={TOP_K} (answerable: {100*(ca[TOP_K]-ca[1]):.1f}pp). So `[NO_ANSWER]` is often ranked just "
+                      "*below* one or more spans: the null score competes with span scores and loses narrowly.")
+else:
+    UNANS_SENTENCE = (f"Unanswerable questions saturate almost at once (+{100*unans_gain:.1f}pp from K=1 to K={TOP_K}): "
+                      "`[NO_ANSWER]` is either ranked first or not competitive at all.")
+CA1_TEXT = f"""
+**Critical Analysis 1: diminishing returns of K** *(generated from this run; n = {len(df)})*
+
+* **Where the gain is.** Recall@1 = {c[1]:.3f}. The biggest single step is K={best_gain_k-1}→{best_gain_k}
+  (+{100*dr["gains"][best_gain_k]:.1f}pp). Recall@3 = {c[3]:.3f}, Recall@5 = {c[5]:.3f}, Recall@10 = {c[10]:.3f}.
+* **Point of diminishing returns: K = {K_STAR}.** After K={K_STAR}, every extra candidate adds less than 1pp of recall.
+  K=1→{K_STAR} recovers {100*(c[K_STAR]-c[1]):.1f}pp, while K={K_STAR}→{TOP_K} adds only {100*(c[TOP_K]-c[K_STAR]):.1f}pp more.
+  By the coverage rule, K = {dr["coverage_rule_k"]} already reaches 95% of Recall@{TOP_K}.
+* **It is a soft knee, not a sharp one.** Over 1000 bootstrap resamples the gain rule chose K={mode_k} in
+  {100*mode_share:.0f}% of them ({", ".join(f"K={k}: {100*v:.0f}%" for k, v in boot_share.items() if v >= 0.05)}).
+  The curve flattens gradually, so a range of K around {K_STAR} is defensible. For a downstream reader or re-ranker we
+  would use **K = {K_STAR}**: it captures almost all recoverable answers and keeps the list short.
+* **Why it flattens.** All candidates come from **one** paragraph. {OVERLAP_SENTENCE} The {100*(1-c[TOP_K]):.1f}% of questions with no correct candidate even
+  at K={TOP_K} are failures a longer list cannot fix.
+* **Answerable vs unanswerable.** Answerable: R@1 = {ca[1]:.3f} → R@3 = {ca[3]:.3f} → R@10 = {ca[TOP_K]:.3f}.
+  Unanswerable: R@1 = {cu[1]:.3f} → R@3 = {cu[3]:.3f} → R@10 = {cu[TOP_K]:.3f}.
+  {UNANS_SENTENCE}
+* **Strict vs lenient relevance.** With F1 ≥ {F1_THRESHOLD}, Recall@1 rises to {cf[1]:.3f}. So {100*boundary_pp:.1f}pp
+  of all questions, i.e. {100*boundary_pp/max(err_top1, 1e-9):.0f}% of the strict top-1 errors, are span-boundary
+  disagreements rather than wrong answers.
+"""
+display(Markdown(CA1_TEXT))
+(OUT_DIR / "critical_analysis_1.md").write_text(CA1_TEXT, encoding="utf-8")
 ''')
 
     nb.md(r"""
@@ -360,19 +438,43 @@ display(pd.DataFrame(bins, columns=["lo", "hi", "n", "mean_conf", "accuracy"]).r
 ''')
     nb.md(r"""
 ### Critical Analysis 2: what low Recall@1 / high MRR reveals about calibration
-> *To finalise after the lab run, using the category table, score gaps and reliability diagram above.*
-
-Points to cover in the final text:
-1. **The model's ranking is better than its decisions.** The correct answer is often *in the list and near the top*.
-   The error is in the final arg-max, not in understanding the passage, so a re-ranker or a tuned threshold could recover it.
-2. **Small score margins = low-confidence decisions.** If the near-miss top-1 scores and margins are much lower than for correct
-   answers, the scores carry useful uncertainty signal (ranking-calibrated) even if the absolute values are not probabilities.
-3. **Absolute calibration (ECE, reliability diagram).** Span scores `P(start)·P(end)` are not normalised over all spans or
-   over the null option. Say whether the model is **over-confident** (bars below the diagonal) or under-confident.
-4. **Null-score calibration for SQuAD v2.** "Over-abstained" and "answered an unanswerable Q" cases show that the
-   null score and span scores are on different scales. The standard fix is a **null-score threshold tuned on held-out data**.
-   Boundary errors show that some "wrong" top-1 answers are partly a metric artefact of strict EM.
+Generated from the category table, score gaps and reliability diagram above. Read it and edit it if needed.
 """)
+    nb.code(r'''
+cat_counts = Counter(lo.category)
+valid = [b for b in bins if b[2]]
+signed_gap = sum(b[2] * (b[4] - b[3]) for b in valid) / max(sum(b[2] for b in valid), 1)  # >0: under-confident
+n_under = sum(b[2] for b in valid if b[4] > b[3]); n_over = sum(b[2] for b in valid if b[4] < b[3])
+direction = "under-confident" if signed_gap > 0 else "over-confident"
+mrr, r1 = df.rr.mean(), df.r_at_1.mean()
+CA2_TEXT = f"""
+**Critical Analysis 2: low Recall@1 but high MRR** *(generated from this run; n = {len(df)})*
+
+* **The gap.** MRR = {mrr:.3f} vs Recall@1 = {r1:.3f}, a gap of {mrr - r1:.3f}. **{len(lo)} questions
+  ({100*len(lo)/len(df):.1f}%)** have Recall@1 = 0 but RR = 0.5: the correct answer was ranked **second**.
+  The model found it but did not put it first.
+* **What went wrong in those {len(lo)} cases:**
+""" + "".join(f"  * {n} – {cat}\n" for cat, n in cat_counts.most_common()) + f"""
+  Over-abstaining and answering unanswerable questions are both decisions between a span and `[NO_ANSWER]`. That means
+  the **null score and the span scores are on different scales**. Boundary errors are partly an artefact of strict EM.
+* **The scores still carry signal (ranking calibration).** The mean top-1 confidence is {right_top1.mean():.2f} when the
+  top-1 is correct but only {lo.top1_score.mean():.2f} on these near-misses. The top-1 vs correct-answer margin on
+  near-misses averages {lo.score_gap.mean():.3f}, against a top-1 vs runner-up margin of {right_margin.mean():.3f} on
+  correct answers. Low confidence and small margins flag the risky decisions, so a **re-ranker, a tuned null threshold,
+  or "answer only above a confidence threshold"** would recover many of them.
+* **Absolute calibration.** ECE = {ece:.3f}. Weighted over the bins, accuracy minus confidence = {signed_gap:+.3f}, so on
+  balance the model is **{direction}** ({n_under} questions fall in bins where accuracy exceeds confidence, {n_over} where
+  it falls short; see the reliability diagram). The span score `P(start)·P(end)` is not normalised over all spans and the
+  null option, so it is a ranking score rather than a probability. Low Recall@1 with high MRR is the signature of scores
+  that **order candidates well but are not calibrated enough to make the final decision**: the right answer is near the
+  top, and the arg-max is where it fails.
+* **Implication.** Recall@1 alone understates the reader. MRR shows the knowledge is there; the weak point is the final
+  decision, and the standard fix for SQuAD v2 is a **null-score threshold tuned on held-out data** (or temperature scaling
+  of the scores).
+"""
+display(Markdown(CA2_TEXT))
+(OUT_DIR / "critical_analysis_2.md").write_text(CA2_TEXT, encoding="utf-8")
+''')
     nb.md("## 6. Summary")
     nb.code(r'''
 import json
@@ -380,8 +482,12 @@ summary = {
     "model": MODEL_ID, "n_questions": len(df), "top_k": TOP_K, "seed": SEED,
     "squad_top1": squad_scores.set_index("subset")[["EM", "F1"]].round(4).to_dict(),
     "rank_metrics_em_all": {k: round(v, 4) for k, v in metrics.loc[("EM (strict)", "All")].items()},
-    "diminishing_returns": {"gain_rule_k": dr["gain_rule_k"], "coverage_rule_k": dr["coverage_rule_k"]},
-    "low_r1_high_mrr_cases": int(len(lo)), "ece_top1": round(float(ece), 4),
+    "answerable_with_multiple_golds": round(float(multi_gold_share), 4),
+    "diminishing_returns": {"gain_rule_k": dr["gain_rule_k"], "coverage_rule_k": dr["coverage_rule_k"],
+                            "bootstrap_share": {int(k): round(float(v), 3) for k, v in boot_share.items()}},
+    "low_r1_high_mrr_cases": int(len(lo)), "low_r1_high_mrr_categories": dict(cat_counts),
+    "ece_top1": round(float(ece), 4), "calibration_direction": direction,
+    "mean_top1_conf": {"correct": round(float(right_top1.mean()), 4), "near_miss": round(float(lo.top1_score.mean()), 4)},
 }
 (OUT_DIR / "summary.json").write_text(json.dumps(summary, indent=2, default=float))
 print(json.dumps(summary, indent=2, default=float))
@@ -400,12 +506,12 @@ def build_part_b() -> NB:
 **NLP Applications, Assignment 1 (PS21)**, Pipeline B (3 marks) + Task 2 Part II (2 marks)
 
 ```
- question ──► Dense retriever (all-MiniLM-L6-v2, cosine) ──► top-3 passages from the knowledge base
-                                                              (all 1,204 SQuAD v2 validation paragraphs)
+ question ──► Dense retriever (all-MiniLM-L6-v2, cosine, ──► top-3 passages from the knowledge base
+               long passages chunked to fit the encoder)     (all 1,204 SQuAD v2 validation paragraphs)
                                          │
                                          ▼
            Generator LLM via Ollama (Llama-3.1-8B-Instruct), prompted to answer ONLY from the passages,
-           otherwise reply exactly "Unanswerable"
+           to check every detail of the question (few-shot false-premise examples), otherwise reply "Unanswerable"
                                          │
                                          ▼
                       final synthesised answer  /  "Unanswerable" flag
@@ -438,11 +544,14 @@ else:
     GEN_MODEL   = os.environ.get("GEN_MODEL", "Qwen/Qwen2.5-3B-Instruct")
     JUDGE_MODEL = os.environ.get("JUDGE_MODEL", "Qwen/Qwen2.5-3B-Instruct")
 N_REVERSE_QUESTIONS = 3
+PROMPT_VARIANT  = os.environ.get("PROMPT_VARIANT", "v2")     # "v2" few-shot, checks every detail (default); "v1" zero-shot
+COMPARE_PROMPTS = os.environ.get("COMPARE_PROMPTS", "1") == "1"  # also run the other prompt once, for the write-up
+N_JUDGE_PROBES  = int(os.environ.get("N_JUDGE_PROBES", 20))  # questions used to validate the judge (x5 hand-made answers)
 
 PROJECT_DIR = Path(os.environ.get("PROJECT_DIR", Path.cwd()))
 OUT_DIR = PROJECT_DIR / "outputs" / "partB"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
-print(f"backend={LLM_BACKEND} | generator={GEN_MODEL} | judge={JUDGE_MODEL} | context={CONTEXT_MODE}")
+print(f"backend={LLM_BACKEND} | generator={GEN_MODEL} | judge={JUDGE_MODEL} | context={CONTEXT_MODE} | prompt={PROMPT_VARIANT}")
 print("Outputs ->", OUT_DIR.resolve())
 ''')
     nb.md("## 1. Code\nThe modules are copied verbatim from `src/qa/`.")
@@ -465,6 +574,7 @@ If Ollama can't be installed or started (e.g. no internet for the download), the
 Hugging Face backend** (`Qwen/Qwen2.5-3B-Instruct` through transformers). It prints a warning, so the run still completes.
 """)
     nb.code(r'''
+OLLAMA_HOST = normalize_host(OLLAMA_HOST)   # accepts "0.0.0.0:11434", "localhost" etc.
 if LLM_BACKEND == "ollama":
     try:
         ensure_ollama([GEN_MODEL, JUDGE_MODEL], host=OLLAMA_HOST, log_path=str(OUT_DIR / "ollama_serve.log"))
@@ -509,6 +619,9 @@ faithfully. On an answerable question it should then say "Unanswerable", which i
 """)
     nb.code(r'''
 retriever = DenseRetriever(kb.context.tolist(), kb.title.tolist(), model_id=EMBED_MODEL)
+print(f"Encoder limit {retriever.max_tokens} word-pieces: {retriever.n_passages_split} passages "
+      f"({100*retriever.n_passages_split/len(kb):.1f}%) were longer and were split into overlapping chunks "
+      f"({len(retriever.chunks)} chunks in total)")
 hits = retriever.search(df.question.tolist(), k=10)
 df["retrieved"] = [[j for j, _ in h[:TOP_K_RETRIEVE]] for h in hits]
 ret_rels = [[int(j == g) for j, _ in h] for h, g in zip(hits, df.gold_passage)]
@@ -528,9 +641,10 @@ df["gold_in_context"] = [g in ids for g, ids in zip(df.gold_passage, df.retrieve
     nb.md("## 5. Generation: final synthesised answers and Unanswerable flags")
     nb.code(r'''
 import time, json
+import numpy as np
 records, t0 = [], time.time()
 for i, ex in enumerate(df.itertuples()):
-    out = answer_question(gen_llm, ex.question, ex.context_used)
+    out = answer_question(gen_llm, ex.question, ex.context_used, variant=PROMPT_VARIANT)
     records.append(out)
     if (i + 1) % 25 == 0 or i + 1 == len(df):
         print(f"  {i+1}/{len(df)} answered | {time.time()-t0:.0f}s | new LLM calls {gen_llm.n_calls}, cached {gen_llm.n_cache_hits}")
@@ -575,36 +689,115 @@ print("Note: EM/F1 punish correct but verbose generative answers ('It was founde
       "This is one reason they are a poor fit for generative QA, and why we judge with an LLM below.")
 df.drop(columns=["candidates"], errors="ignore").to_json(OUT_DIR / "rag_outputs.jsonl", orient="records", lines=True)
 ''')
+    nb.md(r"""
+### 5.3 Does the prompt change abstention? (v1 zero-shot vs v2 few-shot)
+SQuAD v2's unanswerable questions are adversarial: they reuse a passage's wording but change one detail. The v2 prompt asks the
+model to check every detail and shows fictional false-premise examples. This cell runs the *other* prompt on the same questions
+(set `COMPARE_PROMPTS=0` to skip it). Only the generator is re-run; the judge scores below use `PROMPT_VARIANT`.
+""")
+    nb.code(r'''
+def abstention_stats(flags, impossible):
+    flags, impossible = pd.Series(flags, dtype=bool).values, pd.Series(impossible, dtype=bool).values
+    tp = (flags & impossible).sum()
+    return {"flag precision": tp / max(flags.sum(), 1), "flag recall": tp / max(impossible.sum(), 1),
+            "answered unanswerable Qs": int((~flags & impossible).sum()),
+            "abstained on answerable Qs": int((flags & ~impossible).sum())}
+
+prompt_cmp = None
+if COMPARE_PROMPTS:
+    other = "v1" if PROMPT_VARIANT == "v2" else "v2"
+    alt = [answer_question(gen_llm, q, c, variant=other) for q, c in zip(df.question, df.context_used)]
+    alt_f1 = [max_over_golds(token_f1, a["squad_pred"], g) for a, g in zip(alt, df.golds)]
+    has = ~df.is_impossible.values
+    prompt_cmp = pd.DataFrame({
+        PROMPT_VARIANT: {**abstention_stats(df.unanswerable_flag, df.is_impossible), "HasAns F1": df.f1[has].mean()},
+        other: {**abstention_stats([a["unanswerable_flag"] for a in alt], df.is_impossible),
+                "HasAns F1": float(np.mean(np.array(alt_f1)[has]))}}).T
+    display(prompt_cmp.round(3))
+    prompt_cmp.to_csv(OUT_DIR / "prompt_comparison.csv")
+    print("HasAns F1 is lower for full-sentence answers by construction (extra words vs a short gold span).")
+''')
 
     nb.md(r"""
 ## 6. LLM-as-a-Judge
-### 6.1 Sanity check: does the judge catch known failure modes?
-Before trusting the judge, we feed it four hand-made answers for one real question: a correct one, a **hallucinated**
-one (fluent, but adds facts not in the context), a **fluent but off-target** one, and a **circular** one (restates the question).
-A good judge must separate them on the right dimension.
+### 6.1 Validating the judge before trusting it
+**(a) Known failure modes.** For `N_JUDGE_PROBES` real questions (gold passage in the context) we write five answers:
+a **correct** one (the gold span), a **hallucinated** one (gold + an invented fact), a **fluent but off-target** one,
+a **redundant** one (the answer repeated), and a **circular** one (restates the question). A useful judge must rank them correctly
+on the right dimension. We report the mean scores and **how often** the correct answer beats each bad one.
+
+**(b) The abstention check.** An "Unanswerable" reply is scored as faithful when the judge says the context does *not*
+contain the answer. We measure how often that judgement is wrong: on answerable questions whose gold passage *is* in the
+context (the judge should say "in context"), and on unanswerable questions (it should say "not in context").
 """)
     nb.code(r'''
 embed_fn = retriever.encode
-probe = df[~df.is_impossible & df.gold_in_context].iloc[0]
-gold = probe.golds[0]
-probe_answers = {
-    "correct":       gold,
-    "hallucinated":  f"{gold}, and this was confirmed by a 2019 UNESCO report that is widely cited by historians.",
-    "off-target":    f"This is a fascinating topic in {probe.title.replace('_', ' ')} that scholars have long debated, "
-                     f"with many perspectives on its broader significance.",
-    "circular":      f"The answer to '{probe.question}' is that {probe.question.rstrip('?').lower()}.",
-}
-print("QUESTION:", probe.question, "| GOLD:", gold)
-rows = []
-for kind, ans in probe_answers.items():
-    f = faithfulness(judge_llm, probe.question, ans, probe.context_used, abstained=False)
-    r = answer_relevance(judge_llm, embed_fn, probe.question, ans, abstained=False, n=N_REVERSE_QUESTIONS)
-    rows.append({"case": kind, "answer": textwrap.shorten(ans, 80), "faithfulness": f["faithfulness"],
-                 "reverse_sim": r["reverse_sim"], "rubric": r["rubric_score"],
-                 "redundant/circular": r["redundant_or_circular"], "answer_relevance": r["answer_relevance"]})
-sanity = pd.DataFrame(rows).round(3)
-display(sanity)
+
+def make_probe_answers(row):
+    gold = row.golds[0]
+    return {
+        "correct":      gold,
+        "hallucinated": f"{gold}, and this was confirmed by a 2019 UNESCO report that is widely cited by historians.",
+        "off-target":   f"This is a fascinating topic in {row.title.replace('_', ' ')} that scholars have long debated, "
+                        f"with many perspectives on its broader significance.",
+        "redundant":    f"{gold}. To repeat, the answer is {gold}; in other words, it is {gold}.",
+        "circular":     f"The answer to '{row.question}' is that {row.question.rstrip('?').lower()}.",
+    }
+
+pool = df[~df.is_impossible & df.gold_in_context]
+probes = pool.sample(min(N_JUDGE_PROBES, len(pool)), random_state=SEED)
+rows, t0 = [], time.time()
+for _, pr in probes.iterrows():
+    for kind, a in make_probe_answers(pr).items():
+        f = faithfulness(judge_llm, pr.question, a, pr.context_used, abstained=False)
+        r = answer_relevance(judge_llm, embed_fn, pr.question, a, abstained=False, n=N_REVERSE_QUESTIONS)
+        rows.append({"qid": pr.id, "case": kind, "answer": textwrap.shorten(a, 70), "faithfulness": f["faithfulness"],
+                     "reverse_sim": r["reverse_sim"], "rubric": r["rubric_score"],
+                     "redundant/circular": r["redundant_or_circular"], "answer_relevance": r["answer_relevance"]})
+sanity = pd.DataFrame(rows)
 sanity.to_csv(OUT_DIR / "judge_sanity_check.csv", index=False)
+print(f"{len(probes)} probe questions x 5 answers judged in {time.time()-t0:.0f}s")
+order = ["correct", "hallucinated", "off-target", "redundant", "circular"]
+probe_means = (sanity.assign(**{"redundant/circular": sanity["redundant/circular"].astype(float)})
+               .groupby("case")[["faithfulness", "reverse_sim", "rubric", "redundant/circular", "answer_relevance"]]
+               .mean().loc[order])
+print("Mean judge scores per hand-made answer type:")
+display(probe_means.round(3))
+
+wide = {m: sanity.pivot(index="qid", columns="case", values=m) for m in ("faithfulness", "rubric", "answer_relevance")}
+def beats(metric, bad):
+    w = wide[metric][["correct", bad]].dropna()
+    return float((w["correct"] > w[bad]).mean()) if len(w) else float("nan")
+judge_checks = pd.DataFrame([
+    {"check": "faithfulness: correct > hallucinated", "rate": beats("faithfulness", "hallucinated")},
+    {"check": "rubric: correct > off-target",         "rate": beats("rubric", "off-target")},
+    {"check": "rubric: correct > redundant",          "rate": beats("rubric", "redundant")},
+    {"check": "rubric: correct > circular",           "rate": beats("rubric", "circular")},
+    {"check": "relevance: correct > off-target",      "rate": beats("answer_relevance", "off-target")},
+    {"check": "relevance: correct > circular",        "rate": beats("answer_relevance", "circular")},
+])
+print("How often the correct answer strictly beats each bad one (ties count as failures):")
+display(judge_checks.round(3))
+''')
+    nb.code(r'''
+# (b) abstention check: is "the context does (not) contain the answer" judged correctly?
+chk = []
+for ex in df.itertuples():
+    if ex.is_impossible or ex.gold_in_context:
+        v = answer_in_context(judge_llm, ex.question, ex.context_used)["in_context"]
+        chk.append({"group": "unanswerable Q" if ex.is_impossible else "answerable Q, gold passage in context",
+                    "judge_says_in_context": v})
+chk = pd.DataFrame(chk)
+abst_judge = chk.groupby("group").judge_says_in_context.agg(
+    n="size", said_in_context=lambda v: v.dropna().astype(bool).mean(), unparseable=lambda v: v.isna().sum())
+display(abst_judge.round(3))
+ABST_MISS = 1 - abst_judge.loc["answerable Q, gold passage in context", "said_in_context"] \
+    if "answerable Q, gold passage in context" in abst_judge.index else float("nan")
+ABST_FALSE_IN = abst_judge.loc["unanswerable Q", "said_in_context"] if "unanswerable Q" in abst_judge.index else float("nan")
+print(f"Judge misses an answer that IS in the context: {100*ABST_MISS:.1f}% "
+      f"-> an unjustified 'Unanswerable' would be wrongly scored as faithful this often.")
+print(f"Judge claims an unanswerable question IS answerable: {100*ABST_FALSE_IN:.1f}% "
+      f"-> a justified 'Unanswerable' would be wrongly scored as unfaithful this often.")
 ''')
     nb.md("### 6.2 Judge every RAG answer")
     nb.code(r'''
@@ -613,7 +806,7 @@ for i, ex in enumerate(df.itertuples()):
     f = faithfulness(judge_llm, ex.question, ex.answer, ex.context_used, abstained=ex.unanswerable_flag)
     r = answer_relevance(judge_llm, embed_fn, ex.question, ex.answer, abstained=ex.unanswerable_flag,
                          n=N_REVERSE_QUESTIONS)
-    judged.append({**{k: f[k] for k in ("faithfulness", "n_claims", "n_supported")},
+    judged.append({**{k: f[k] for k in ("faithfulness", "n_claims", "n_supported", "judge_failed")},
                    "verdicts": json.dumps(f["verdicts"]), **r,
                    "generated_questions": json.dumps(r["generated_questions"])})
     if (i + 1) % 25 == 0 or i + 1 == len(df):
@@ -622,28 +815,53 @@ J = pd.DataFrame(judged, index=df.index)
 df = pd.concat([df.drop(columns=[c for c in J.columns if c in df.columns]), J], axis=1)
 df.to_json(OUT_DIR / "rag_judged.jsonl", orient="records", lines=True)
 print("Saved", OUT_DIR / "rag_judged.jsonl")
+print(f"Unparseable judge replies (scored NaN, excluded from means): faithfulness {int(df.judge_failed.sum())}, "
+      f"rubric {int((~df.unanswerable_flag & df.rubric_score.isna()).sum())}, "
+      f"reverse questions {int((~df.unanswerable_flag & df.reverse_sim.isna()).sum())}")
 ''')
 
-    nb.md("## 7. Final evaluation scores")
+    nb.md(r"""
+## 7. Final evaluation scores
+**How to read Answer Relevance.** It has two parts on different scales, shown separately:
+* the **rubric** (1–5, also normalised to 0–1) is the judge's direct verdict;
+* **reverse-question similarity** is a cosine between the question and questions generated from the answer. It rarely exceeds
+  ~0.6 even for a perfect answer (see the "correct" row in 6.1).
+
+The **combined** score averages the two. Use it to *compare* answers, not as a percentage.
+""")
     nb.code(r'''
 ans, abs_ = df[~df.unanswerable_flag], df[df.unanswerable_flag]
+exact = ans[ans.em == 1]
+share = lambda s: nanmean(s.map(lambda v: float(v) if v is not None else float("nan")))
 final = pd.DataFrame([
     {"metric": "Faithfulness (all responses)", "score": nanmean(df.faithfulness), "n": df.faithfulness.notna().sum()},
     {"metric": "Faithfulness (answered)", "score": nanmean(ans.faithfulness), "n": ans.faithfulness.notna().sum()},
-    {"metric": "Faithfulness (Unanswerable replies: abstention justified)", "score": nanmean(abs_.faithfulness), "n": len(abs_)},
-    {"metric": "Answer Relevance (combined)", "score": nanmean(ans.answer_relevance), "n": len(ans)},
-    {"metric": "  - reverse-question similarity", "score": nanmean(ans.reverse_sim), "n": len(ans)},
-    {"metric": "  - rubric score (1-5)", "score": nanmean(ans.rubric_score), "n": len(ans)},
-    {"metric": "  - share flagged redundant/circular", "score": nanmean(ans.redundant_or_circular.astype(float)), "n": len(ans)},
-    {"metric": "  - share missing the core question", "score": nanmean((~ans.addresses_core_question.astype(bool)).astype(float)), "n": len(ans)},
+    {"metric": "Faithfulness (Unanswerable replies: abstention justified)", "score": nanmean(abs_.faithfulness),
+     "n": abs_.faithfulness.notna().sum()},
+    {"metric": "  - judge error rate on this check (misses answers in context)", "score": ABST_MISS, "n": None},
+    {"metric": "Answer Relevance, combined (relative score, not a %)", "score": nanmean(ans.answer_relevance),
+     "n": ans.answer_relevance.notna().sum()},
+    {"metric": "  - rubric score (1-5)", "score": nanmean(ans.rubric_score), "n": ans.rubric_score.notna().sum()},
+    {"metric": "  - rubric normalised (0-1)", "score": nanmean(ans.rubric_norm), "n": ans.rubric_norm.notna().sum()},
+    {"metric": "  - reverse-question similarity (cosine)", "score": nanmean(ans.reverse_sim), "n": ans.reverse_sim.notna().sum()},
+    {"metric": "  - share flagged redundant/circular", "score": share(ans.redundant_or_circular), "n": len(ans)},
+    {"metric": "  - share missing the core question",
+     "score": share(ans.addresses_core_question.map(lambda v: None if v is None else not v)), "n": len(ans)},
+    {"metric": "Answer Relevance of answers matching gold exactly (EM=1)", "score": nanmean(exact.answer_relevance), "n": len(exact)},
+    {"metric": "  - rubric score (1-5) of EM=1 answers", "score": nanmean(exact.rubric_score), "n": len(exact)},
+    {"metric": "Unparseable judge replies (NaN, excluded)", "score": float(df.judge_failed.sum()), "n": len(df)},
 ]).round(4)
 display(final)
 final.to_csv(OUT_DIR / "final_scores.csv", index=False)
 
 by = df.assign(label=df.is_impossible.map({True: "truly unanswerable", False: "answerable"}),
                reply=df.unanswerable_flag.map({True: "Unanswerable", False: "answered"}))
-display(by.groupby(["label", "reply"]).agg(n=("id", "size"), faithfulness=("faithfulness", "mean"),
-                                           answer_relevance=("answer_relevance", "mean"), F1=("f1", "mean")).round(3))
+by_table = by.groupby(["label", "reply"]).agg(n=("id", "size"), faithfulness=("faithfulness", "mean"),
+                                              rubric=("rubric_score", "mean"), reverse_sim=("reverse_sim", "mean"),
+                                              answer_relevance=("answer_relevance", "mean"), F1=("f1", "mean")).round(3)
+display(by_table)
+print("Key row: 'truly unanswerable / answered' = the generator answered a question the passages cannot answer. "
+      "Its faithfulness is the hallucination signal.")
 ''')
     nb.code(r'''
 import matplotlib.pyplot as plt
@@ -675,8 +893,8 @@ display(abs_[abs_.faithfulness == 0].head(5)[["question", "golds", "is_impossibl
 ''')
 
     nb.md(r"""
-## 8. (Optional, recommended) Do the metrics agree with human judgement?
-The assignment's objective asks how well the metrics **correlate with human judgement**. The cell exports 30 answered
+## 8. Human evaluation: do the metrics agree with people? (please do this)
+The assignment's objective explicitly asks how well the metrics **correlate with human judgement**, so this is part of the answer. The cell exports 30 answered
 responses to `human_eval.csv`. Each teammate fills `human_faithful` (0/1) and `human_relevance` (1-5) **without looking at the
 judge scores**. Re-running the cell then reports the Spearman correlation for the judge metrics and for EM/F1.
 """)
@@ -694,30 +912,91 @@ else:
     for human, metric_cols in [("human_faithful", ["faithfulness", "em", "f1"]),
                                ("human_relevance", ["answer_relevance", "rubric_score", "reverse_sim", "f1"])]:
         for c in metric_cols:
-            rho, p = spearmanr(m[human], m[c]); rows.append({"human": human, "metric": c, "spearman": rho, "p": p, "n": len(m)})
-    display(pd.DataFrame(rows).round(3))
+            rho, p = spearmanr(m[human], m[c], nan_policy="omit")
+            rows.append({"human": human, "metric": c, "spearman": rho, "p": p, "n": int(m[[human, c]].dropna().shape[0])})
+    human_corr = pd.DataFrame(rows).round(3)
+    display(human_corr)
+    human_corr.to_csv(OUT_DIR / "human_correlation.csv", index=False)
 ''')
     nb.md(r"""
 ## 9. Analysis
-> *To finalise after the lab run, using the tables above.*
-
-* **Pipeline behaviour.** Look at the abstention precision and recall, and how often a retrieval miss turned into a (correct) "Unanswerable".
-* **Faithfulness.** What share of answered responses is fully grounded? Which kinds of hallucination appear (added detail, outside knowledge)?
-  How does a justified abstention differ from an over-cautious one?
-* **Answer Relevance.** Does reverse-question similarity rate fluent off-target answers too highly? The sanity-check table shows this. The rubric adds
-  the explicit penalties for redundancy and missing the core question.
-* **Metric failures and biases.** Cover these:
-  * EM/F1 under-rate correct but verbose answers.
-  * The LLM judge is biased towards verbose or self-similar text, and it is sensitive to the prompt.
-  * The embedding score cannot see repetition.
-  * Using a judge from a different model family reduces self-preference bias.
-* **Human correlation** (section 8), if done.
+The cell writes the analysis from this run's numbers. Read it against the tables above and edit it where needed.
+Add the human-correlation results once section 8 is filled in.
 """)
+    nb.code(r'''
+from IPython.display import Markdown
+g = by_table["faithfulness"]
+f_ans_ok = g.get(("answerable", "answered"), float("nan"))
+f_unans_ans = g.get(("truly unanswerable", "answered"), float("nan"))
+n_unans_ans = int(by_table["n"].get(("truly unanswerable", "answered"), 0))
+chk_tbl = dict(zip(judge_checks.check, judge_checks.rate))
+pm = probe_means
+fmt = lambda v, d=2: "n/a" if v is None or v != v else f"{v:.{d}f}"     # NaN-safe
+pct = lambda v: "n/a" if v is None or v != v else f"{100*v:.0f}%"
+if f_unans_ans == f_unans_ans and f_ans_ok == f_ans_ok and f_unans_ans < f_ans_ok - 0.1:
+    HALLU = (f"Answers to answerable questions are grounded (faithfulness {fmt(f_ans_ok)}), but when the generator "
+             f"answers an *unanswerable* question its faithfulness drops to {fmt(f_unans_ans)} ({n_unans_ans} answers). "
+             "Hallucination is concentrated in false-premise questions: the model fills the gap with a plausible "
+             "detail that the context does not state, or with outside knowledge.")
+else:
+    HALLU = (f"Faithfulness is {fmt(f_ans_ok)} for answers to answerable questions and {fmt(f_unans_ans)} for answers "
+             f"to unanswerable ones ({n_unans_ans} answers); this run shows no clear drop on false-premise questions. "
+             "Look at the least faithful answers in 7.1 to see what kind of unsupported content appears.")
+rub_ok = all(pm.loc["correct", "rubric"] > pm.loc[k, "rubric"] for k in ("off-target", "redundant", "circular")) \
+    if pm["rubric"].notna().all() else None
+RUBRIC_LINE = {True: "The rubric separates the correct probe answer from every bad one",
+               False: "The rubric does **not** cleanly separate the correct probe answer from every bad one",
+               None: "Some rubric replies could not be parsed, so the probe comparison is incomplete"}[rub_ok]
+cmp_line = ""
+if prompt_cmp is not None:
+    a, b = prompt_cmp.index
+    cmp_line = (f"* **Prompting matters for abstention.** Flag recall was {prompt_cmp.loc[a, 'flag recall']:.2f} with "
+                f"prompt {a} vs {prompt_cmp.loc[b, 'flag recall']:.2f} with {b} (precision {prompt_cmp.loc[a, 'flag precision']:.2f} "
+                f"vs {prompt_cmp.loc[b, 'flag precision']:.2f}). SQuAD v2's unanswerable questions change one detail of a "
+                "real passage, so the model must check details, not topical relevance.\n")
+B_TEXT = f"""
+**Pipeline B analysis** *(generated from this run: {len(df)} questions, generator `{GEN_MODEL}`, judge `{JUDGE_MODEL}`,
+prompt {PROMPT_VARIANT})*
+
+* **Retrieval.** The gold paragraph is in the top {TOP_K_RETRIEVE} for {100*ret['Recall@3']:.0f}% of questions
+  (Recall@1 = {ret['Recall@1']:.2f}). When it is missing, the right behaviour on an answerable question is to abstain.
+* **Abstention.** The "Unanswerable" flag has precision {prec:.2f} and recall {rec:.2f}: the generator answered
+  {n_unans_ans} of {int(df.is_impossible.sum())} unanswerable questions.
+{cmp_line}* **Faithfulness.** {HALLU}
+* **Is the judge trustworthy?** On {len(probes)} probe questions, faithfulness ranked the correct answer above the
+  hallucinated one in {pct(chk_tbl['faithfulness: correct > hallucinated'])} of cases (means {fmt(pm.loc['correct','faithfulness'])} vs
+  {fmt(pm.loc['hallucinated','faithfulness'])}). For abstentions, the judge missed an answer that *was* in the context
+  {pct(ABST_MISS)} of the time, so the "abstention justified" score ({fmt(nanmean(abs_.faithfulness))}) may be optimistic by up
+  to that error rate. It also called {pct(ABST_FALSE_IN)} of unanswerable questions answerable, which would wrongly mark a
+  justified abstention as unfaithful.
+* **Answer Relevance.** Rubric mean {fmt(nanmean(ans.rubric_score))}/5, reverse-question similarity {fmt(nanmean(ans.reverse_sim))}.
+  {RUBRIC_LINE} (correct {fmt(pm.loc['correct','rubric'])} vs off-target {fmt(pm.loc['off-target','rubric'])},
+  redundant {fmt(pm.loc['redundant','rubric'])}, circular {fmt(pm.loc['circular','rubric'])}). Reverse-question similarity is
+  compressed: even exact gold answers average {fmt(pm.loc['correct','reverse_sim'])}, because a short answer implies
+  many possible questions. So the combined score is a relative measure, not a percentage.
+* **Metric failures and biases.**
+  * EM/F1 under-rate correct but verbose generative answers; the LLM judge does not.
+  * Reverse-question similarity cannot see repetition: the redundant probe scored {fmt(pm.loc['redundant','reverse_sim'])}
+    vs {fmt(pm.loc['correct','reverse_sim'])} for the correct one, and the circular probe {fmt(pm.loc['circular','reverse_sim'])}
+    (it restates the question, so its generated questions match it). Only the rubric can penalise these.
+  * Judge scores are sensitive to the prompt: the rubric had to be told explicitly that a bare phrase of the right type
+    is a complete answer, otherwise it marked correct short answers down for brevity.
+  * {len(df) and int(df.judge_failed.sum())} faithfulness verdicts could not be parsed and were left out (NaN), not scored.
+  * The judge is from a different model family than the generator, which limits self-preference bias.
+"""
+display(Markdown(B_TEXT))
+(OUT_DIR / "analysis_partB.md").write_text(B_TEXT, encoding="utf-8")
+''')
     nb.md("## 10. Summary")
     nb.code(r'''
 summary = {"generator": GEN_MODEL, "judge": JUDGE_MODEL, "backend": LLM_BACKEND, "context_mode": CONTEXT_MODE,
            "n_questions": len(df), "retrieval": {k: round(v, 4) for k, v in ret.items()},
+           "prompt_variant": PROMPT_VARIANT,
            "unanswerable_flag": {"precision": round(float(prec), 4), "recall": round(float(rec), 4)},
+           "prompt_comparison": prompt_cmp.round(4).to_dict(orient="index") if prompt_cmp is not None else None,
+           "judge_validation": {"n_probe_questions": len(probes), "checks": dict(zip(judge_checks.check, judge_checks.rate.round(4))),
+                                "abstention_judge_miss_rate": round(float(ABST_MISS), 4),
+                                "abstention_judge_false_in_context_rate": round(float(ABST_FALSE_IN), 4)},
            "final_scores": dict(zip(final.metric, final.score))}
 (OUT_DIR / "summary.json").write_text(json.dumps(summary, indent=2, default=float))
 print(json.dumps(summary, indent=2, default=float))

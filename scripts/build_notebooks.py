@@ -43,6 +43,25 @@ class NB:
         print(f"wrote {path.relative_to(ROOT)}  ({len(self.cells)} cells)")
 
 
+# Group contribution declaration, shown at the top of both notebooks. Edit names or sections here.
+TEAM = [  # (name, BITS ID, sections owned, contribution %)
+    ("Ashish Upadhyay",     "2025AA05001", "Pipeline A: extractive QA with Top-K candidates and the no-answer flag (Part A §1–3)", 25),
+    ("Ashutosh Joshi",      "2025AA05402", "Shared core code + Pipeline B: retriever and RAG generation with the Unanswerable flag (Part B §1–5)", 25),
+    ("Vishal Kumar Pandey", "2025AA05774", "Rank-aware metrics: Recall@K, MRR, MAP, Recall@K plot, Critical Analyses 1–2 (Part A §4–5)", 25),
+    ("Anugrah Kumar",       "2025AA05470", "LLM-as-a-Judge: Faithfulness, Answer Relevance, human evaluation, analysis + report assembly (Part B §6–9)", 25),
+]
+
+
+def team_cell() -> str:
+    assert sum(t[3] for t in TEAM) == 100, "contributions must add up to 100%"
+    rows = "\n".join(f"| {i} | *{n}* | `{bid}` | {sec} | {pct}% |" for i, (n, bid, sec, pct) in enumerate(TEAM, 1))
+    return ("## Group Contribution Declaration\n\n"
+            "| # | Name | BITS ID | Sections Owned | Contribution (%) |\n"
+            "|---|---|---|---|---|\n"
+            f"{rows}\n"
+            "| | | | **Total** | **100%** |")
+
+
 SETUP_CELL = r'''
 # --- Environment setup: works on the BITS CSIS Virtual Lab, Google Colab, or a local machine ---
 import importlib.util, os, platform, subprocess, sys
@@ -92,6 +111,7 @@ one of the reference answers. We use **Exact Match** after SQuAD normalisation (
 **Two definitions to note** (explained in section 4): *Recall@K* is computed as **Hit@K** (did any correct answer appear
 in the top K?), and *MAP* is reported with **two normalisers**, because many questions have several distinct gold answers.
 """)
+    nb.md(team_cell())
     nb.md("## 0. Setup")
     nb.code(SETUP_CELL)
     nb.code(r'''
@@ -532,6 +552,7 @@ def build_part_b() -> NB:
                off-target, redundant and circular answers
 ```
 """)
+    nb.md(team_cell())
     nb.md("## 0. Setup")
     nb.code(SETUP_CELL)
     nb.code(r'''

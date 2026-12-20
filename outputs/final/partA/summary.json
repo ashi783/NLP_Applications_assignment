@@ -1,0 +1,60 @@
+{
+  "model": "deepset/roberta-base-squad2",
+  "n_questions": 1000,
+  "top_k": 10,
+  "seed": 42,
+  "squad_top1": {
+    "EM": {
+      "All": 0.79,
+      "HasAns": 0.748,
+      "NoAns": 0.832
+    },
+    "F1": {
+      "All": 0.8246,
+      "HasAns": 0.8172,
+      "NoAns": 0.832
+    }
+  },
+  "rank_metrics_em_all": {
+    "Recall@1": 0.79,
+    "Recall@2": 0.88,
+    "Recall@3": 0.912,
+    "Recall@4": 0.925,
+    "Recall@5": 0.94,
+    "Recall@6": 0.945,
+    "Recall@7": 0.952,
+    "Recall@8": 0.96,
+    "Recall@9": 0.961,
+    "Recall@10": 0.964,
+    "MRR@10": 0.8552,
+    "MAP@10": 0.846,
+    "MAP@10 (R=gold answers)": 0.8234,
+    "n_questions": 1000.0
+  },
+  "answerable_with_multiple_golds": 0.446,
+  "diminishing_returns": {
+    "gain_rule_k": 5,
+    "coverage_rule_k": 4,
+    "bootstrap_share": {
+      "3": 0.012,
+      "4": 0.042,
+      "5": 0.537,
+      "6": 0.018,
+      "7": 0.105,
+      "8": 0.286
+    }
+  },
+  "low_r1_high_mrr_cases": 90,
+  "low_r1_high_mrr_categories": {
+    "over-abstained ([NO_ANSWER] beat the correct span)": 37,
+    "boundary error (overlapping span ranked first)": 32,
+    "answered an unanswerable Q (span beat [NO_ANSWER])": 18,
+    "wrong span (different entity or phrase)": 3
+  },
+  "ece_top1": 0.1172,
+  "calibration_direction": "under-confident",
+  "mean_top1_conf": {
+    "correct": 0.755,
+    "near_miss": 0.4133
+  }
+}

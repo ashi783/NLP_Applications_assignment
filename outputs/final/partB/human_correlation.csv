@@ -1,0 +1,8 @@
+human,metric,spearman,p,n
+human_faithful,faithfulness,0.446,0.013,30
+human_faithful,em,0.276,0.14,30
+human_faithful,f1,0.566,0.001,30
+human_relevance,answer_relevance,0.421,0.02,30
+human_relevance,rubric_score,0.364,0.048,30
+human_relevance,reverse_sim,0.097,0.612,30
+human_relevance,f1,0.497,0.005,30

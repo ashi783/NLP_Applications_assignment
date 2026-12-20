@@ -1,0 +1,63 @@
+{
+  "generator": "llama3.1:8b",
+  "judge": "qwen2.5:7b",
+  "backend": "ollama",
+  "context_mode": "retrieved",
+  "n_questions": 150,
+  "retrieval": {
+    "Recall@1": 0.6333,
+    "Recall@3": 0.7933,
+    "Recall@5": 0.8667,
+    "Recall@10": 0.9067,
+    "MRR@10": 0.7191
+  },
+  "prompt_variant": "v2",
+  "unanswerable_flag": {
+    "precision": 0.7656,
+    "recall": 0.6533
+  },
+  "prompt_comparison": {
+    "v2": {
+      "flag precision": 0.7656,
+      "flag recall": 0.6533,
+      "answered unanswerable Qs": 26.0,
+      "abstained on answerable Qs": 15.0,
+      "HasAns F1": 0.5619
+    },
+    "v1": {
+      "flag precision": 0.8085,
+      "flag recall": 0.5067,
+      "answered unanswerable Qs": 37.0,
+      "abstained on answerable Qs": 9.0,
+      "HasAns F1": 0.6583
+    }
+  },
+  "judge_validation": {
+    "n_probe_questions": 20,
+    "checks": {
+      "faithfulness: correct > hallucinated": 0.85,
+      "rubric: correct > off-target": 0.7,
+      "rubric: correct > redundant": 0.35,
+      "rubric: correct > circular": 0.75,
+      "relevance: correct > off-target": 0.95,
+      "relevance: correct > circular": 0.9
+    },
+    "abstention_judge_miss_rate": 0.2222,
+    "abstention_judge_false_in_context_rate": 0.12
+  },
+  "final_scores": {
+    "Faithfulness (all responses)": 0.8822,
+    "Faithfulness (answered)": 0.8411,
+    "Faithfulness (Unanswerable replies: abstention justified)": 0.9375,
+    "  - judge error rate on this check (misses answers in context)": 0.2222,
+    "Answer Relevance, combined (relative score, not a %)": 0.6349,
+    "  - rubric score (1-5)": 4.0814,
+    "  - rubric normalised (0-1)": 0.7703,
+    "  - reverse-question similarity (cosine)": 0.4994,
+    "  - share flagged redundant/circular": 0.0581,
+    "  - share missing the core question": 0.186,
+    "Answer Relevance of answers matching gold exactly (EM=1)": 0.5697,
+    "  - rubric score (1-5) of EM=1 answers": 4.1154,
+    "Unparseable judge replies (NaN, excluded)": 0.0
+  }
+}

@@ -1,0 +1,14 @@
+metric,score,n
+Faithfulness (all responses),0.8822,150.0
+Faithfulness (answered),0.8411,86.0
+Faithfulness (Unanswerable replies: abstention justified),0.9375,64.0
+  - judge error rate on this check (misses answers in context),0.2222,
+"Answer Relevance, combined (relative score, not a %)",0.6349,86.0
+  - rubric score (1-5),4.0814,86.0
+  - rubric normalised (0-1),0.7703,86.0
+  - reverse-question similarity (cosine),0.4994,86.0
+  - share flagged redundant/circular,0.0581,86.0
+  - share missing the core question,0.186,86.0
+Answer Relevance of answers matching gold exactly (EM=1),0.5697,26.0
+  - rubric score (1-5) of EM=1 answers,4.1154,26.0
+"Unparseable judge replies (NaN, excluded)",0.0,150.0

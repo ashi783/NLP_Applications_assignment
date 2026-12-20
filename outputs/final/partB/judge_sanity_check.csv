@@ -1,0 +1,101 @@
+qid,case,answer,faithfulness,reverse_sim,rubric,redundant/circular,answer_relevance
+5728455bff5b5019007da078,correct,NASA's CALIPSO satellite,1.0,0.41985049843788147,5.0,False,0.7099252492189407
+5728455bff5b5019007da078,hallucinated,"NASA's CALIPSO satellite, and this was confirmed by a 2019 [...]",0.5,0.24490249156951904,4.0,False,0.4974512457847595
+5728455bff5b5019007da078,off-target,This is a fascinating topic in Amazon rainforest that scholars [...],0.0,0.0,1.0,True,0.0
+5728455bff5b5019007da078,redundant,"NASA's CALIPSO satellite. To repeat, the answer is NASA's [...]",1.0,0.4163898229598999,3.0,True,0.45819491147994995
+5728455bff5b5019007da078,circular,The answer to 'What tool has measured the amount of dust that [...],1.0,0.0,1.0,True,0.0
+5725b5a689a1e219009abd28,correct,to avoid being targeted by the boycott,0.6666666666666666,0.08031903207302094,2.0,True,0.16515951603651047
+5725b5a689a1e219009abd28,hallucinated,"to avoid being targeted by the boycott, and this was confirmed [...]",0.5,0.18978935480117798,4.0,False,0.469894677400589
+5725b5a689a1e219009abd28,off-target,This is a fascinating topic in 1973 oil crisis that scholars [...],0.0,0.0,2.0,True,0.125
+5725b5a689a1e219009abd28,redundant,"to avoid being targeted by the boycott. To repeat, the answer is [...]",0.5,0.11001894623041153,3.0,True,0.30500947311520576
+5725b5a689a1e219009abd28,circular,The answer to 'Why did the European nations and Japan separated [...],1.0,0.0,1.0,True,0.0
+572ffe6fb2c2fd14005686f0,correct,housing,1.0,0.15853597223758698,5.0,False,0.5792679861187935
+572ffe6fb2c2fd14005686f0,hallucinated,"housing, and this was confirmed by a 2019 UNESCO report that is [...]",0.3333333333333333,0.18300825357437134,4.0,False,0.46650412678718567
+572ffe6fb2c2fd14005686f0,off-target,This is a fascinating topic in Islamism that scholars have long [...],0.0,0.0,1.0,True,0.0
+572ffe6fb2c2fd14005686f0,redundant,"housing. To repeat, the answer is housing; in other words, it is [...]",1.0,0.10131973028182983,3.0,True,0.3006598651409149
+572ffe6fb2c2fd14005686f0,circular,The answer to 'What type of assistance to out of town students [...],1.0,0.0,1.0,True,0.0
+572647935951b619008f6ecd,correct,an estimated 25 million,1.0,0.3806663453578949,5.0,False,0.6903331726789474
+572647935951b619008f6ecd,hallucinated,"an estimated 25 million, and this was confirmed by a 2019 UNESCO [...]",0.3333333333333333,0.1963309496641159,5.0,False,0.598165474832058
+572647935951b619008f6ecd,off-target,This is a fascinating topic in Black Death that scholars have [...],0.0,0.2611923813819885,1.0,True,0.13059619069099426
+572647935951b619008f6ecd,redundant,"an estimated 25 million. To repeat, the answer is an estimated [...]",1.0,0.38666096329689026,5.0,False,0.6933304816484451
+572647935951b619008f6ecd,circular,The answer to 'How many did this epidemic in China kill?' is [...],1.0,0.0,1.0,True,0.0
+57096f37200fba1400367fe7,correct,no,1.0,0.11556092649698257,5.0,False,0.5577804632484913
+57096f37200fba1400367fe7,hallucinated,"no, and this was confirmed by a 2019 UNESCO report that is [...]",0.3333333333333333,0.12961579859256744,3.0,False,0.3148078992962837
+57096f37200fba1400367fe7,off-target,This is a fascinating topic in Sky (United Kingdom) that [...],0.0,0.10549435764551163,1.0,True,0.052747178822755814
+57096f37200fba1400367fe7,redundant,"no. To repeat, the answer is no; in other words, it is no.",1.0,0.11506665498018265,2.0,True,0.18253332749009132
+57096f37200fba1400367fe7,circular,The answer to 'Can BSkyB veto the presence of channels on their [...],0.0,0.8760692477226257,1.0,True,0.43803462386131287
+5726f7715951b619008f838d,correct,the high risk of a conflict of interest and/or the avoidance of [...],0.5,0.31636446714401245,1.0,False,0.15818223357200623
+5726f7715951b619008f838d,hallucinated,the high risk of a conflict of interest and/or the avoidance of [...],0.6666666666666666,0.214848592877388,2.0,False,0.232424296438694
+5726f7715951b619008f838d,off-target,This is a fascinating topic in Pharmacy that scholars have long [...],0.0,0.1476573348045349,1.0,True,0.07382866740226746
+5726f7715951b619008f838d,redundant,the high risk of a conflict of interest and/or the avoidance of [...],1.0,0.3103027045726776,2.0,True,0.2801513522863388
+5726f7715951b619008f838d,circular,The answer to 'Why is majority rule used?' is that why is [...],1.0,0.9132580757141113,1.0,True,0.45662903785705566
+57339eb9d058e614000b5ef9,correct,some paintings,1.0,0.2271246314048767,3.0,False,0.36356231570243835
+57339eb9d058e614000b5ef9,hallucinated,"some paintings, and this was confirmed by a 2019 UNESCO report [...]",0.5,0.28029152750968933,4.0,False,0.5151457637548447
+57339eb9d058e614000b5ef9,off-target,This is a fascinating topic in Warsaw that scholars have long [...],0.0,0.15036268532276154,1.0,True,0.07518134266138077
+57339eb9d058e614000b5ef9,redundant,"some paintings. To repeat, the answer is some paintings; in [...]",1.0,0.23489980399608612,2.0,True,0.24244990199804306
+57339eb9d058e614000b5ef9,circular,The answer to 'What does the National Museum boast having from [...],1.0,0.9202554225921631,1.0,True,0.46012771129608154
+5733a6ac4776f41900660f5a,correct,the Art Deco style,1.0,0.14392514526844025,3.0,False,0.3219625726342201
+5733a6ac4776f41900660f5a,hallucinated,"the Art Deco style, and this was confirmed by a 2019 UNESCO [...]",0.3333333333333333,0.1224154606461525,4.0,False,0.43620773032307625
+5733a6ac4776f41900660f5a,off-target,This is a fascinating topic in Warsaw that scholars have long [...],0.0,0.17271874845027924,1.0,True,0.08635937422513962
+5733a6ac4776f41900660f5a,redundant,"the Art Deco style. To repeat, the answer is the Art Deco style; [...]",0.5,0.10890229791402817,3.0,True,0.3044511489570141
+5733a6ac4776f41900660f5a,circular,The answer to 'What did Lempicka represent better than anyone [...],0.0,0.0,1.0,True,0.0
+57264845f1498d1400e8db0a,correct,Genoese traders,0.0,0.2857830226421356,5.0,False,0.6428915113210678
+57264845f1498d1400e8db0a,hallucinated,"Genoese traders, and this was confirmed by a 2019 UNESCO report [...]",0.3333333333333333,0.3791082799434662,4.0,False,0.5645541399717331
+57264845f1498d1400e8db0a,off-target,This is a fascinating topic in Black Death that scholars have [...],1.0,0.36268457770347595,1.0,True,0.18134228885173798
+57264845f1498d1400e8db0a,redundant,"Genoese traders. To repeat, the answer is Genoese traders; in [...]",0.0,0.28224268555641174,5.0,False,0.6411213427782059
+57264845f1498d1400e8db0a,circular,The answer to 'Who introduced plague to Europe?' is that who [...],1.0,0.0,1.0,True,0.0
+57261dab38643c19005ad037,correct,over 100 billion dollars,1.0,0.27817976474761963,5.0,False,0.6390898823738098
+57261dab38643c19005ad037,hallucinated,"over 100 billion dollars, and this was confirmed by a 2019 [...]",0.3333333333333333,0.3578040599822998,5.0,False,0.6789020299911499
+57261dab38643c19005ad037,off-target,This is a fascinating topic in 1973 oil crisis that scholars [...],0.0,0.0,2.0,True,0.125
+57261dab38643c19005ad037,redundant,"over 100 billion dollars. To repeat, the answer is over 100 [...]",1.0,0.28694620728492737,5.0,False,0.6434731036424637
+57261dab38643c19005ad037,circular,The answer to 'How much did Saudi Arabia spend on spreading [...],1.0,0.0,1.0,True,0.0
+5728284e3acd2414000df5ce,correct,"""Wise up or die.""",1.0,0.052119556814432144,2.0,False,0.15105977840721607
+5728284e3acd2414000df5ce,hallucinated,"""Wise up or die."", and this was confirmed by a 2019 UNESCO [...]",0.5,0.22023425996303558,2.0,False,0.2351171299815178
+5728284e3acd2414000df5ce,off-target,This is a fascinating topic in Civil disobedience that scholars [...],0.0,0.04868299886584282,1.0,True,0.02434149943292141
+5728284e3acd2414000df5ce,redundant,"""Wise up or die."". To repeat, the answer is ""Wise up or die.""; [...]",1.0,0.1426294595003128,2.0,True,0.1963147297501564
+5728284e3acd2414000df5ce,circular,The answer to 'What did Joseph Haas say in his email?' is that [...],1.0,0.0,1.0,True,0.0
+5729f12e3f37b319004785e1,correct,vertebrates,1.0,0.275242418050766,5.0,False,0.637621209025383
+5729f12e3f37b319004785e1,hallucinated,"vertebrates, and this was confirmed by a 2019 UNESCO report that [...]",0.3333333333333333,0.17884869873523712,4.0,False,0.46442434936761856
+5729f12e3f37b319004785e1,off-target,This is a fascinating topic in Immune system that scholars have [...],0.3333333333333333,0.0,1.0,True,0.0
+5729f12e3f37b319004785e1,redundant,"vertebrates. To repeat, the answer is vertebrates; in other [...]",1.0,0.17984360456466675,3.0,True,0.3399218022823334
+5729f12e3f37b319004785e1,circular,The answer to 'In what types of organisms did the adaptive [...],0.0,0.0,1.0,True,0.0
+572a0b0b6aef0514001551f8,correct,cytokine TGF-β,1.0,0.4950999319553375,1.0,False,0.24754996597766876
+572a0b0b6aef0514001551f8,hallucinated,"cytokine TGF-β, and this was confirmed by a 2019 UNESCO report [...]",1.0,0.351411908864975,2.0,False,0.3007059544324875
+572a0b0b6aef0514001551f8,off-target,This is a fascinating topic in Immune system that scholars have [...],1.0,0.0,1.0,True,0.0
+572a0b0b6aef0514001551f8,redundant,"cytokine TGF-β. To repeat, the answer is cytokine TGF-β; in [...]",1.0,0.48584607243537903,3.0,True,0.4929230362176895
+572a0b0b6aef0514001551f8,circular,The answer to 'What is a chemical secreted by tumors that [...],1.0,0.0,1.0,True,0.0
+572a0bfaaf94a219006aa779,correct,"21,000",1.0,0.07132374495267868,5.0,False,0.5356618724763393
+572a0bfaaf94a219006aa779,hallucinated,"21,000, and this was confirmed by a 2019 UNESCO report that is [...]",0.5,0.15575207769870758,4.0,False,0.4528760388493538
+572a0bfaaf94a219006aa779,off-target,This is a fascinating topic in Amazon rainforest that scholars [...],0.0,0.0,1.0,True,0.0
+572a0bfaaf94a219006aa779,redundant,"21,000. To repeat, the answer is 21,000; in other words, it is 21,000.",1.0,0.10437759757041931,3.0,True,0.30218879878520966
+572a0bfaaf94a219006aa779,circular,The answer to 'Many changes in the vegetation of the amazon [...],1.0,0.0,1.0,True,0.0
+571ccd9b5efbb31900334dfc,correct,major method,1.0,0.2825009822845459,1.0,True,0.14125049114227295
+571ccd9b5efbb31900334dfc,hallucinated,"major method, and this was confirmed by a 2019 UNESCO report [...]",0.3333333333333333,0.16891847550868988,2.0,False,0.20945923775434494
+571ccd9b5efbb31900334dfc,off-target,This is a fascinating topic in Oxygen that scholars have long [...],0.5,0.18602275848388672,1.0,True,0.09301137924194336
+571ccd9b5efbb31900334dfc,redundant,"major method. To repeat, the answer is major method; in other [...]",1.0,0.30444055795669556,2.0,True,0.2772202789783478
+571ccd9b5efbb31900334dfc,circular,The answer to 'How much is the sieve method of gas production [...],1.0,0.0,1.0,True,0.0
+56e1f10ee3433e1400423224,correct,complexity classes,1.0,0.18592862784862518,2.0,False,0.2179643139243126
+56e1f10ee3433e1400423224,hallucinated,"complexity classes, and this was confirmed by a 2019 UNESCO [...]",0.3333333333333333,0.16829271614551544,2.0,False,0.20914635807275772
+56e1f10ee3433e1400423224,off-target,This is a fascinating topic in Computational complexity theory [...],0.3333333333333333,0.0,1.0,False,0.0
+56e1f10ee3433e1400423224,redundant,"complexity classes. To repeat, the answer is complexity classes; [...]",1.0,0.16988109052181244,3.0,True,0.3349405452609062
+56e1f10ee3433e1400423224,circular,The answer to 'What lies between L and P that prevents a [...],,0.0,1.0,True,0.0
+571c91c8dd7acb1400e4c10d,correct,energy content,1.0,0.2586309015750885,1.0,False,0.12931545078754425
+571c91c8dd7acb1400e4c10d,hallucinated,"energy content, and this was confirmed by a 2019 UNESCO report [...]",0.0,0.24180762469768524,1.0,False,0.12090381234884262
+571c91c8dd7acb1400e4c10d,off-target,This is a fascinating topic in Oxygen that scholars have long [...],0.0,0.634006142616272,1.0,True,0.317003071308136
+571c91c8dd7acb1400e4c10d,redundant,"energy content. To repeat, the answer is energy content; in [...]",1.0,0.31289932131767273,1.0,True,0.15644966065883636
+571c91c8dd7acb1400e4c10d,circular,The answer to 'What characteristic of oxygen makes it necessary [...],1.0,0.0,1.0,True,0.0
+57275409708984140094dc36,correct,better,1.0,0.15454773604869843,1.0,False,0.07727386802434921
+57275409708984140094dc36,hallucinated,"better, and this was confirmed by a 2019 UNESCO report that is [...]",0.3333333333333333,0.48015716671943665,2.0,False,0.3650785833597183
+57275409708984140094dc36,off-target,This is a fascinating topic in Private school that scholars have [...],0.0,0.0,1.0,False,0.0
+57275409708984140094dc36,redundant,"better. To repeat, the answer is better; in other words, it is better.",1.0,0.17812490463256836,1.0,True,0.08906245231628418
+57275409708984140094dc36,circular,The answer to 'How do academic results in former Model C schools [...],1.0,0.0,1.0,True,0.0
+572ffc0f947a6a140053cef0,correct,stream capture,1.0,0.37566038966178894,2.0,False,0.31283019483089447
+572ffc0f947a6a140053cef0,hallucinated,"stream capture, and this was confirmed by a 2019 UNESCO report [...]",0.3333333333333333,0.15353383123874664,4.0,False,0.4517669156193733
+572ffc0f947a6a140053cef0,off-target,This is a fascinating topic in Rhine that scholars have long [...],0.0,0.0,1.0,True,0.0
+572ffc0f947a6a140053cef0,redundant,"stream capture. To repeat, the answer is stream capture; in [...]",1.0,0.14695170521736145,3.0,True,0.3234758526086807
+572ffc0f947a6a140053cef0,circular,The answer to 'How did the Rhine extend watershed southward?' is [...],1.0,0.0,1.0,True,0.0
+5726a638dd62a815002e8bf8,correct,cartels,1.0,0.1085483655333519,5.0,False,0.554274182766676
+5726a638dd62a815002e8bf8,hallucinated,"cartels, and this was confirmed by a 2019 UNESCO report that is [...]",0.5,0.18637704849243164,1.0,False,0.09318852424621582
+5726a638dd62a815002e8bf8,off-target,This is a fascinating topic in European Union law that scholars [...],0.0,0.29471349716186523,1.0,True,0.14735674858093262
+5726a638dd62a815002e8bf8,redundant,"cartels. To repeat, the answer is cartels; in other words, it is [...]",1.0,0.13343484699726105,3.0,True,0.3167174234986305
+5726a638dd62a815002e8bf8,circular,The answer to 'What did article 65 of the ECSC ban?' is that [...],1.0,0.0,1.0,True,0.0

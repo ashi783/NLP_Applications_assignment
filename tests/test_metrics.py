@@ -66,6 +66,17 @@ def test_unanswerable_parser():
     assert is_unanswerable("unanswerable.")
     assert is_unanswerable("The context does not mention the date.")
     assert not is_unanswerable("In 1066.")
+    # phrasings seen in the Colab run and close variants
+    assert is_unanswerable("There is no information in the passages about the number of years.")
+    assert is_unanswerable("The passages do not specify the date.")
+    assert is_unanswerable("The provided context doesn't mention it.")
+    assert is_unanswerable("It is not mentioned in the context.")
+    assert is_unanswerable("I cannot find this in the passages.")
+    assert is_unanswerable("The answer is Unanswerable.")
+    # real answers that must NOT be read as abstentions
+    for real in ("No oxygen.", "None of the above treaties.", "Nothing was found until 1920.",
+                 "Not until 1066.", "There is no limit on the number of terms."):
+        assert not is_unanswerable(real), real
 
 
 def test_judge_parsing_is_defensive():

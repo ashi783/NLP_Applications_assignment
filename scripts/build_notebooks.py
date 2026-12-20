@@ -328,6 +328,9 @@ best_gain_k = max((k for k in KS if k > 1), key=lambda k: dr["gains"][k])
 err_top1 = 1 - c[1]
 boundary_pp = cf[1] - c[1]
 mode_k, mode_share = boot_share.idxmax(), boot_share.max()
+KNEE_SENTENCE = ("The choice is stable, so the curve has a clear knee." if mode_share >= 0.8 else
+                 "It is a soft knee rather than a sharp one: the curve flattens gradually, so a range of K around "
+                 f"{K_STAR} is defensible.")
 unans_gain = cu[TOP_K] - cu[1]
 if overlap_share >= 0.5:
     OVERLAP_SENTENCE = (f"{100*overlap_share:.0f}% of the candidates at ranks 2–{TOP_K} overlap the top-1 span (sub-spans, "
@@ -351,10 +354,10 @@ CA1_TEXT = f"""
 * **Point of diminishing returns: K = {K_STAR}.** After K={K_STAR}, every extra candidate adds less than 1pp of recall.
   K=1→{K_STAR} recovers {100*(c[K_STAR]-c[1]):.1f}pp, while K={K_STAR}→{TOP_K} adds only {100*(c[TOP_K]-c[K_STAR]):.1f}pp more.
   By the coverage rule, K = {dr["coverage_rule_k"]} already reaches 95% of Recall@{TOP_K}.
-* **It is a soft knee, not a sharp one.** Over 1000 bootstrap resamples the gain rule chose K={mode_k} in
+* **How sharp is the knee?** Over 1000 bootstrap resamples the gain rule chose K={mode_k} in
   {100*mode_share:.0f}% of them ({", ".join(f"K={k}: {100*v:.0f}%" for k, v in boot_share.items() if v >= 0.05)}).
-  The curve flattens gradually, so a range of K around {K_STAR} is defensible. For a downstream reader or re-ranker we
-  would use **K = {K_STAR}**: it captures almost all recoverable answers and keeps the list short.
+  {KNEE_SENTENCE} For a downstream reader or re-ranker we would use **K = {K_STAR}**: it reaches
+  {100*c[K_STAR]/max(c[TOP_K], 1e-9):.0f}% of the recall of the full Top-{TOP_K} list with a much shorter list.
 * **Why it flattens.** All candidates come from **one** paragraph. {OVERLAP_SENTENCE} The {100*(1-c[TOP_K]):.1f}% of questions with no correct candidate even
   at K={TOP_K} are failures a longer list cannot fix.
 * **Answerable vs unanswerable.** Answerable: R@1 = {ca[1]:.3f} → R@3 = {ca[3]:.3f} → R@10 = {ca[TOP_K]:.3f}.
@@ -371,7 +374,7 @@ display(Markdown(CA1_TEXT))
     nb.md(r"""
 ## 5. Low Recall@1 but high MRR: what it says about confidence calibration
 At the level of a single question, **Recall@1 = 0 with RR ≥ 0.5** means the right answer was ranked **2nd** (RR = 0.5).
-It was not missing; it was out-ranked. Across the dataset, the same effect shows up as a large gap between MRR and Recall@1.
+It was not missing; it was out-ranked. Across the dataset, the same effect shows up as the gap between MRR and Recall@1.
 We isolate these questions and look at **how confident the model was in the wrong top-1** compared with the correct answer.
 """)
     nb.code(r'''
@@ -447,6 +450,13 @@ signed_gap = sum(b[2] * (b[4] - b[3]) for b in valid) / max(sum(b[2] for b in va
 n_under = sum(b[2] for b in valid if b[4] > b[3]); n_over = sum(b[2] for b in valid if b[4] < b[3])
 direction = "under-confident" if signed_gap > 0 else "over-confident"
 mrr, r1 = df.rr.mean(), df.r_at_1.mean()
+if len(lo) and right_top1.mean() - lo.top1_score.mean() >= 0.1:
+    SIGNAL_SENTENCE = ("Yes: low confidence and small margins flag the risky decisions (ranking calibration), so a "
+                       "**re-ranker, a tuned null threshold, or answering only above a confidence threshold** could "
+                       "recover some of them.")
+else:
+    SIGNAL_SENTENCE = ("Only weakly: near-misses are about as confident as correct answers, so the score alone cannot "
+                       "tell which top-1 decisions to distrust.")
 CA2_TEXT = f"""
 **Critical Analysis 2: low Recall@1 but high MRR** *(generated from this run; n = {len(df)})*
 
@@ -457,11 +467,10 @@ CA2_TEXT = f"""
 """ + "".join(f"  * {n} – {cat}\n" for cat, n in cat_counts.most_common()) + f"""
   Over-abstaining and answering unanswerable questions are both decisions between a span and `[NO_ANSWER]`. That means
   the **null score and the span scores are on different scales**. Boundary errors are partly an artefact of strict EM.
-* **The scores still carry signal (ranking calibration).** The mean top-1 confidence is {right_top1.mean():.2f} when the
-  top-1 is correct but only {lo.top1_score.mean():.2f} on these near-misses. The top-1 vs correct-answer margin on
-  near-misses averages {lo.score_gap.mean():.3f}, against a top-1 vs runner-up margin of {right_margin.mean():.3f} on
-  correct answers. Low confidence and small margins flag the risky decisions, so a **re-ranker, a tuned null threshold,
-  or "answer only above a confidence threshold"** would recover many of them.
+* **Do the scores carry signal?** The mean top-1 confidence is {right_top1.mean():.2f} when the top-1 is correct and
+  {lo.top1_score.mean():.2f} on these near-misses. The top-1 vs correct-answer margin on near-misses averages
+  {lo.score_gap.mean():.3f}, against a top-1 vs runner-up margin of {right_margin.mean():.3f} on correct answers.
+  {SIGNAL_SENTENCE}
 * **Absolute calibration.** ECE = {ece:.3f}. Weighted over the bins, accuracy minus confidence = {signed_gap:+.3f}, so on
   balance the model is **{direction}** ({n_under} questions fall in bins where accuracy exceeds confidence, {n_over} where
   it falls short; see the reliability diagram). The span score `P(start)·P(end)` is not normalised over all spans and the
@@ -824,8 +833,8 @@ print(f"Unparseable judge replies (scored NaN, excluded from means): faithfulnes
 ## 7. Final evaluation scores
 **How to read Answer Relevance.** It has two parts on different scales, shown separately:
 * the **rubric** (1–5, also normalised to 0–1) is the judge's direct verdict;
-* **reverse-question similarity** is a cosine between the question and questions generated from the answer. It rarely exceeds
-  ~0.6 even for a perfect answer (see the "correct" row in 6.1).
+* **reverse-question similarity** is a cosine between the question and questions generated from the answer. It stays well
+  below 1 even for a perfect answer, because a short answer fits many questions (see the "correct" row in 6.1).
 
 The **combined** score averages the two. Use it to *compare* answers, not as a percentage.
 """)
@@ -942,18 +951,63 @@ else:
     HALLU = (f"Faithfulness is {fmt(f_ans_ok)} for answers to answerable questions and {fmt(f_unans_ans)} for answers "
              f"to unanswerable ones ({n_unans_ans} answers); this run shows no clear drop on false-premise questions. "
              "Look at the least faithful answers in 7.1 to see what kind of unsupported content appears.")
-rub_ok = all(pm.loc["correct", "rubric"] > pm.loc[k, "rubric"] for k in ("off-target", "redundant", "circular")) \
-    if pm["rubric"].notna().all() else None
-RUBRIC_LINE = {True: "The rubric separates the correct probe answer from every bad one",
-               False: "The rubric does **not** cleanly separate the correct probe answer from every bad one",
-               None: "Some rubric replies could not be parsed, so the probe comparison is incomplete"}[rub_ok]
+# --- rubric: which bad answer types does it separate from the correct one? (pairwise win rates)
+sep = {k: chk_tbl.get(f"rubric: correct > {k}", float("nan")) for k in ("off-target", "redundant", "circular")}
+good = [k for k, v in sep.items() if v == v and v >= 0.7]
+weak = [k for k, v in sep.items() if v == v and v < 0.7]
+if not good and not weak:
+    RUBRIC_LINE = "Rubric replies for the probes could not be parsed, so the probe comparison is incomplete."
+else:
+    RUBRIC_LINE = (("On the probes, the rubric ranks the correct answer above "
+                    + ", ".join(f"{k} answers in {pct(sep[k])} of cases" for k in good)
+                    + ("" if not weak else "; it does **not** reliably separate "
+                       + ", ".join(f"{k} answers ({pct(sep[k])})" for k in weak)))
+                   if good else
+                   ("On the probes, the rubric does **not** reliably rank the correct answer above any bad answer type ("
+                    + ", ".join(f"{k} {pct(sep[k])}" for k in weak) + ")")
+                   + f". A bare correct span scores only {fmt(pm.loc['correct','rubric'])}/5 on average, so the rubric "
+                   "still under-rates very short answers.")
+
+# --- reverse-question similarity: what does it see and miss?
+rs = {k: pm.loc[k, "reverse_sim"] for k in pm.index}
+misses = [k for k in ("redundant", "circular", "hallucinated") if rs[k] == rs[k] and rs[k] >= rs["correct"] - 0.03]
+catches = [k for k in ("off-target", "circular", "redundant") if rs[k] == rs[k] and rs[k] < rs["correct"] - 0.03]
+RS_LINE = (f"Reverse-question similarity (correct {fmt(rs['correct'])}): it penalises "
+           + (", ".join(f"{k} ({fmt(rs[k])})" for k in catches) if catches else "none of the bad answer types")
+           + (f", but cannot see {', '.join(f'{k} ({fmt(rs[k])})' for k in misses)}, which score as high as the correct answer"
+              if misses else "")
+           + ". The rubric is needed for what it misses.")
+
+# --- judge errors on the real answers
+ans_ok = ans[~ans.is_impossible]
+correct_real = ans_ok[ans_ok.f1 >= 0.8]
+n_unfaith_correct = int((correct_real.faithfulness < 0.5).sum())
+n_irrel_correct = int((correct_real.rubric_score <= 2).sum())
+def _rho(a, b):
+    s_ = ans[[a, b]].dropna()
+    return spearmanr(s_[a], s_[b])[0] if len(s_) > 3 else float("nan")
+rho_rel_f1, rho_rs_rub = _rho("answer_relevance", "f1"), _rho("reverse_sim", "rubric_score")
+FAITH_FN = (f" On the real answers, {n_unfaith_correct} of {len(correct_real)} answers that match the gold (F1 ≥ 0.8) were "
+            "still judged unfaithful (< 0.5): false negatives of claim verification (see 7.1)." if n_unfaith_correct else
+            f" None of the {len(correct_real)} gold-matching real answers (F1 ≥ 0.8) was judged unfaithful.")
+REL_FN = (f"{n_irrel_correct} of {len(correct_real)} gold-matching answers got a rubric of 2 or less: the judge sometimes "
+          "reads a correct short answer as not addressing the question. These are judge errors, not relevance failures."
+          if n_irrel_correct else
+          f"None of the {len(correct_real)} gold-matching answers got a rubric of 2 or less.")
+
 cmp_line = ""
 if prompt_cmp is not None:
     a, b = prompt_cmp.index
-    cmp_line = (f"* **Prompting matters for abstention.** Flag recall was {prompt_cmp.loc[a, 'flag recall']:.2f} with "
-                f"prompt {a} vs {prompt_cmp.loc[b, 'flag recall']:.2f} with {b} (precision {prompt_cmp.loc[a, 'flag precision']:.2f} "
-                f"vs {prompt_cmp.loc[b, 'flag precision']:.2f}). SQuAD v2's unanswerable questions change one detail of a "
-                "real passage, so the model must check details, not topical relevance.\n")
+    d_rec = prompt_cmp.loc[a, "flag recall"] - prompt_cmp.loc[b, "flag recall"]
+    verdict = ("raised" if d_rec > 0.03 else "lowered" if d_rec < -0.03 else "barely changed")
+    cmp_line = (f"* **Prompting and abstention.** Prompt {a} {verdict} flag recall: {prompt_cmp.loc[a, 'flag recall']:.2f} vs "
+                f"{prompt_cmp.loc[b, 'flag recall']:.2f} with {b} (unanswerable questions answered: "
+                f"{int(prompt_cmp.loc[a, 'answered unanswerable Qs'])} vs {int(prompt_cmp.loc[b, 'answered unanswerable Qs'])}). "
+                f"The trade-off: abstentions on answerable questions {int(prompt_cmp.loc[a, 'abstained on answerable Qs'])} vs "
+                f"{int(prompt_cmp.loc[b, 'abstained on answerable Qs'])}, and HasAns F1 {prompt_cmp.loc[a, 'HasAns F1']:.2f} vs "
+                f"{prompt_cmp.loc[b, 'HasAns F1']:.2f} (partly because {a if PROMPT_VARIANT == a else b} answers in full sentences).\n")
+
+has = df[~df.is_impossible]
 B_TEXT = f"""
 **Pipeline B analysis** *(generated from this run: {len(df)} questions, generator `{GEN_MODEL}`, judge `{JUDGE_MODEL}`,
 prompt {PROMPT_VARIANT})*
@@ -968,20 +1022,19 @@ prompt {PROMPT_VARIANT})*
   {fmt(pm.loc['hallucinated','faithfulness'])}). For abstentions, the judge missed an answer that *was* in the context
   {pct(ABST_MISS)} of the time, so the "abstention justified" score ({fmt(nanmean(abs_.faithfulness))}) may be optimistic by up
   to that error rate. It also called {pct(ABST_FALSE_IN)} of unanswerable questions answerable, which would wrongly mark a
-  justified abstention as unfaithful.
-* **Answer Relevance.** Rubric mean {fmt(nanmean(ans.rubric_score))}/5, reverse-question similarity {fmt(nanmean(ans.reverse_sim))}.
-  {RUBRIC_LINE} (correct {fmt(pm.loc['correct','rubric'])} vs off-target {fmt(pm.loc['off-target','rubric'])},
-  redundant {fmt(pm.loc['redundant','rubric'])}, circular {fmt(pm.loc['circular','rubric'])}). Reverse-question similarity is
-  compressed: even exact gold answers average {fmt(pm.loc['correct','reverse_sim'])}, because a short answer implies
-  many possible questions. So the combined score is a relative measure, not a percentage.
+  justified abstention as unfaithful.{FAITH_FN}
+* **Answer Relevance.** Rubric mean {fmt(nanmean(ans.rubric_score))}/5, reverse-question similarity {fmt(nanmean(ans.reverse_sim))};
+  the combined score is a relative measure, not a percentage.
+  * {RUBRIC_LINE}
+  * {RS_LINE}
+  * The two components barely agree with each other (Spearman {fmt(rho_rs_rub)}), and combined relevance barely tracks
+    correctness (Spearman with F1 {fmt(rho_rel_f1)}). {REL_FN}
 * **Metric failures and biases.**
-  * EM/F1 under-rate correct but verbose generative answers; the LLM judge does not.
-  * Reverse-question similarity cannot see repetition: the redundant probe scored {fmt(pm.loc['redundant','reverse_sim'])}
-    vs {fmt(pm.loc['correct','reverse_sim'])} for the correct one, and the circular probe {fmt(pm.loc['circular','reverse_sim'])}
-    (it restates the question, so its generated questions match it). Only the rubric can penalise these.
-  * Judge scores are sensitive to the prompt: the rubric had to be told explicitly that a bare phrase of the right type
-    is a complete answer, otherwise it marked correct short answers down for brevity.
-  * {len(df) and int(df.judge_failed.sum())} faithfulness verdicts could not be parsed and were left out (NaN), not scored.
+  * EM/F1 punish wording, not content: on answerable questions HasAns EM is {has.em.mean():.2f} but F1 is {has.f1.mean():.2f},
+    and full-sentence answers lose EM even when correct. The judge metrics don't have this problem, but have the errors above.
+  * Judge scores are sensitive to the prompt. During development the rubric marked correct short answers down for brevity
+    until its prompt said a bare phrase of the right type is a complete answer; it still under-rates them somewhat.
+  * {int(df.judge_failed.sum())} faithfulness verdicts could not be parsed and were left out (NaN), not scored.
   * The judge is from a different model family than the generator, which limits self-preference bias.
 """
 display(Markdown(B_TEXT))

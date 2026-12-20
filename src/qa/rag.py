@@ -52,8 +52,21 @@ FEWSHOT_EXAMPLES = [  # (question, answer) pairs over the same fictional passage
 
 PROMPT_VARIANTS = ("v1", "v2")
 
-_UNANS_RE = re.compile(r"^\W*(unanswerable|not answerable|cannot be answered|"
-                       r"the (context|passages?) (does|do) not (contain|mention|say))", re.I)
+# Abstention phrasings seen from instruction-tuned models, matched at the START of the reply
+# so that real answers which merely contain "no" (e.g. "No oxygen.") are not caught.
+_UNANS_RE = re.compile(
+    r"^\W*("
+    r"unanswerable|not answerable|cannot be answered|can't be answered|cannot be determined|"
+    r"there (is|are) no (information|mention|details?|data|answer|indication)|"
+    r"no (information|mention|answer) (is|was|about|on|of|in|regarding)|"
+    r"(the )?(provided |given )?(context|passages?|text|documents?)( provided| given)? "
+    r"(does|do|did) ?(not|n[\'\u2019]t) "
+    r"(contain|mention|say|state|specify|provide|include|give|indicate)|"
+    r"(it is|this is) not (mentioned|stated|specified|provided|given|clear)|"
+    r"not (mentioned|stated|specified|provided|given) in|"
+    r"i (cannot|can[\'\u2019]t|can not|do not|don[\'\u2019]t) (find|know|determine|answer|see)"
+    r")", re.I)
+_UNANS_WORD = re.compile(r"\bunanswerable\b", re.I)
 
 
 def build_messages(question: str, context: str, variant: str = "v2") -> list[dict]:
@@ -74,7 +87,8 @@ def is_unanswerable(answer: str) -> bool:
     """True if the model abstained. We accept a few paraphrases besides the exact keyword,
     because a model that says "The context does not mention X" did abstain, and counting
     it as an answer would unfairly hurt both the abstention metrics and faithfulness."""
-    return bool(_UNANS_RE.match(answer.strip())) or answer.strip() == ""
+    a = answer.strip()
+    return a == "" or bool(_UNANS_RE.match(a)) or bool(_UNANS_WORD.search(a))
 
 
 def answer_question(llm, question: str, context: str, variant: str = "v2") -> dict:
